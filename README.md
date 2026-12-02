@@ -221,6 +221,7 @@ likely to change, with their values in `.env.example`:
 | `MAIL_MAILER` | `log` | Verification codes, review results and receipts go out by mail |
 | `SESSION_SECURE_COOKIE` | `false` | Set to `true` behind HTTPS |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | empty | Turns on "Continue with GitHub" on the website |
+| `FLEETBASE_OAUTH_ISSUER`, `FLEETBASE_OAUTH_CLIENT_ID`, `FLEETBASE_OAUTH_CLIENT_SECRET` | empty | Turns on "Continue with Fleetbase" on the website. The issuer is the base URL of the Fleetbase API whose users sign in; the id and secret are an OAuth app created there. See [Sign in with Fleetbase](docs/api.md#auth-and-account) |
 | `STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET` | empty | Turns on commerce. Commerce routes answer 503 until `STRIPE_SECRET` is set. See [Commerce](docs/commerce.md) |
 | `REGISTRY_FACILITATOR_FEE_BPS` | `1000` | The fee kept on each sale, in basis points (1000 is 10%) |
 | `REGISTRY_LICENCE_MAX_ACTIVATIONS` | `5` | Seats on a paid licence |

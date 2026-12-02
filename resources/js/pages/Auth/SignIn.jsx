@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, router } from '@inertiajs/react';
 import AuthShell from '../../components/account/AuthShell';
-import GithubButton from '../../components/account/GithubButton';
+import SignInProviders from '../../components/account/SignInProviders';
 import Icon from '../../components/Icon';
 import { useToast } from '../../components/Toasts';
 import { Field, Note } from '../../components/Ui';
@@ -10,7 +10,8 @@ import { api } from '../../lib/api';
 /**
  * Sign in with email and password (a cookie session from POST /v1/auth/session), then back to
  * the page that asked for it, else the Studio. A just-verified email arrives with `verified`, a
- * just-reset password with `reset`. "Continue with GitHub" shows when the registry has it set up.
+ * just-reset password with `reset`. "Continue with Fleetbase" and "Continue with GitHub" show
+ * when the registry has them set up.
  */
 export default function SignIn({ email: initialEmail, intended, verified, reset }) {
     const passwordId = useId();
@@ -111,7 +112,7 @@ export default function SignIn({ email: initialEmail, intended, verified, reset 
                 {busy && <Icon name="spinner" spin />}
                 Sign in
             </button>
-            <GithubButton />
+            <SignInProviders />
             <p className="small muted" style={{ textAlign: 'center' }}>
                 New here? <Link href="/register">Create an account</Link>
             </p>
