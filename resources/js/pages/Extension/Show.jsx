@@ -8,7 +8,7 @@ import Icon from '../../components/Icon';
 import { StatusChip } from '../../components/Status';
 import { Reviewed, Verified } from '../../components/Trust';
 import { Note, SafeHtml, Segmented } from '../../components/Ui';
-import { bytes, initials, isPaid, money, plural, priceLabel, shortDate } from '../../lib/format';
+import { bytes, initials, isPaid, isSubscription, money, planLabel, plural, priceLabel, shortDate } from '../../lib/format';
 import { HOSTINGS } from '../../lib/statuses';
 
 /**
@@ -20,6 +20,8 @@ export default function ExtensionShow({ extension, releases, compatibility }) {
     const { registry, auth, commerce } = usePage().props;
     const selfHosted = extension.hosting === 'self_hosted';
     const paid = isPaid(extension.price);
+    const subscription = isSubscription(extension.price);
+    const otherPlans = subscription ? (extension.price.plans ?? []).slice(1) : [];
     const [method, setMethod] = useState(selfHosted ? 'cli' : 'console');
     const [lightbox, setLightbox] = useState(null);
     const [check, setCheck] = useState(compatibility?.version ?? '');
@@ -263,17 +265,34 @@ export default function ExtensionShow({ extension, releases, compatibility }) {
                                 <div className="row between">
                                     <div className="col" style={{ gap: 2 }}>
                                         <span className="small muted">
-                                            {paid
-                                                ? extension.price.on_sale
-                                                    ? `One-time licence · was ${money(extension.price.amount, extension.price.currency)}`
-                                                    : 'One-time licence, per organization'
-                                                : 'Free'}
+                                            {subscription
+                                                ? 'Subscription, per organization'
+                                                : paid
+                                                  ? extension.price.on_sale
+                                                      ? `One-time licence · was ${money(extension.price.amount, extension.price.currency)}`
+                                                      : 'One-time licence, per organization'
+                                                  : 'Free'}
                                         </span>
                                         <span className="h2 num">{priceLabel(extension.price)}</span>
+                                        {subscription && (otherPlans.length > 0 || extension.price.trial_days > 0) && (
+                                            <span className="small muted" data-plans>
+                                                {[
+                                                    ...otherPlans.map((plan) => `or ${planLabel(plan, extension.price.currency)}`),
+                                                    extension.price.trial_days > 0 ? `${extension.price.trial_days}-day free trial` : null,
+                                                ]
+                                                    .filter(Boolean)
+                                                    .join(' · ')}
+                                            </span>
+                                        )}
                                     </div>
                                     {extension.price?.on_sale && <StatusChip tone="you">On sale</StatusChip>}
                                 </div>
-                                {paid && !owns && commerce?.enabled && <BuyPanel extension={extension} account={auth?.account} />}
+                                {paid && !subscription && !owns && commerce?.enabled && <BuyPanel extension={extension} account={auth?.account} />}
+                                {subscription && !owns && (
+                                    <Note tone="info" data-subscribe-soon>
+                                        <span className="small">Subscribing is not open on this registry yet.</span>
+                                    </Note>
+                                )}
                                 <Segmented
                                     label="Install method"
                                     value={method}
@@ -297,10 +316,14 @@ export default function ExtensionShow({ extension, releases, compatibility }) {
                                             </Step>
                                             <Step n={2}>
                                                 Find <strong>{extension.name}</strong>
-                                                {paid ? ', choose Buy and pay with Stripe, then Install.' : ' and choose Install.'}
+                                                {subscription
+                                                    ? ', choose Subscribe and pay with Stripe, then Install.'
+                                                    : paid
+                                                      ? ', choose Buy and pay with Stripe, then Install.'
+                                                      : ' and choose Install.'}
                                             </Step>
                                             <Step n={3}>The console installs the extension and reloads when done.</Step>
-                                            {paid && <span className="xs muted">Or buy it on this page: the licence covers your organization’s instances either way.</span>}
+                                            {paid && !subscription && <span className="xs muted">Or buy it on this page: the licence covers your organization’s instances either way.</span>}
                                         </div>
                                     ))}
                                 {method === 'cli' && (
@@ -310,7 +333,7 @@ export default function ExtensionShow({ extension, releases, compatibility }) {
                                         <CopyCommand value={`flb install ${extension.slug}`} label="install command" />
                                         {paid && (
                                             <span className="xs muted">
-                                                Paid: use a token with the <strong>install</strong> scope from an organization that bought it.{' '}
+                                                Paid: use a token with the <strong>install</strong> scope from an organization that {subscription ? 'subscribes to it' : 'bought it'}.{' '}
                                                 <Link href="/account/tokens">Create a token</Link>
                                             </span>
                                         )}

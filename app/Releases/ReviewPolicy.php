@@ -146,7 +146,7 @@ class ReviewPolicy
             'currency' => strtoupper((string) $price->currency),
             'sale_amount' => $price->sale_amount === null ? null : (int) $price->sale_amount,
             'on_sale' => (bool) $price->on_sale,
-        ];
+        ] + ($price->isSubscription() ? ['plans' => $price->plans(), 'trial_days' => $price->trialDays()] : []);
     }
 
     public static function freePrice(): array
@@ -155,20 +155,30 @@ class ReviewPolicy
     }
 
     /**
-     * Model, amount and currency. Turning a sale on or off is not a pricing change.
+     * Model, amount and currency, and for a subscription each plan's period and amount. Turning
+     * a sale on or off, or changing the length of a free trial, is not a pricing change.
      */
     protected static function comparablePrice(array $price): string
     {
-        return ($price['model'] ?? Price::MODEL_FREE) === Price::MODEL_FREE || (int) ($price['amount'] ?? 0) === 0
-            ? 'free'
-            : $price['model'].':'.(int) $price['amount'].':'.strtoupper((string) ($price['currency'] ?? ''));
+        if (($price['model'] ?? Price::MODEL_FREE) === Price::MODEL_FREE || (int) ($price['amount'] ?? 0) === 0) {
+            return 'free';
+        }
+
+        $plans = implode(',', array_map(fn ($plan) => $plan['interval'].'='.(int) $plan['amount'], (array) ($price['plans'] ?? [])));
+
+        return $price['model'].':'.(int) $price['amount'].':'.strtoupper((string) ($price['currency'] ?? '')).($plans === '' ? '' : ':'.$plans);
     }
 
     protected static function describePrice(array $price): string
     {
-        $key = static::comparablePrice($price);
+        if (static::comparablePrice($price) === 'free') {
+            return 'free';
+        }
 
-        return $key === 'free' ? 'free' : number_format(((int) $price['amount']) / 100, 2).' '.strtoupper((string) $price['currency']).' ('.$price['model'].')';
+        $currency = strtoupper((string) $price['currency']);
+        $plans = array_map(fn ($plan) => number_format(((int) $plan['amount']) / 100, 2).' '.$currency.' a '.$plan['interval'], (array) ($price['plans'] ?? []));
+
+        return ($plans === [] ? number_format(((int) $price['amount']) / 100, 2).' '.$currency : implode(' or ', $plans)).' ('.$price['model'].')';
     }
 
     protected static function describe(array $names): string
