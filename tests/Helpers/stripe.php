@@ -79,6 +79,48 @@ class FakeStripeHttpClient implements ClientInterface
     }
 }
 
+/**
+ * Stripe's side of the subscriptions and invoices in a test, by id. The fake answers reads from
+ * it and applies updates and cancels to it, as Stripe would. Emptied by `fakeStripe()`.
+ */
+class FakeStripeState
+{
+    /** @var array<string, array> */
+    public static array $subscriptions = [];
+
+    /** @var array<string, array> */
+    public static array $invoices = [];
+
+    public static function subscription(string $id): array
+    {
+        return static::$subscriptions[$id] ?? stripeFixture('subscription', ['id' => $id]);
+    }
+
+    /** `POST /v1/subscriptions/{id}`: the cancel flag, and metadata (an empty value unsets a key). */
+    public static function update(string $id, array $params): array
+    {
+        $subscription = static::subscription($id);
+        if (array_key_exists('cancel_at_period_end', $params)) {
+            $subscription['cancel_at_period_end'] = filter_var($params['cancel_at_period_end'], FILTER_VALIDATE_BOOLEAN);
+        }
+        foreach ((array) ($params['metadata'] ?? []) as $key => $value) {
+            if ($value === '' || $value === null) {
+                unset($subscription['metadata'][$key]);
+            } else {
+                $subscription['metadata'][$key] = $value;
+            }
+        }
+
+        return static::$subscriptions[$id] = $subscription;
+    }
+
+    /** `DELETE /v1/subscriptions/{id}`. */
+    public static function cancel(string $id): array
+    {
+        return static::$subscriptions[$id] = array_replace(static::subscription($id), ['status' => 'canceled', 'cancel_at_period_end' => false, 'canceled_at' => time(), 'ended_at' => time()]);
+    }
+}
+
 const STRIPE_TEST_WEBHOOK_SECRET = 'whsec_test_platform';
 
 /**
@@ -94,6 +136,8 @@ function fakeStripe(): FakeStripeHttpClient
 
     $fake = new FakeStripeHttpClient;
     $id = fn (string $prefix) => $prefix.'_test'.bin2hex(random_bytes(6));
+    FakeStripeState::$subscriptions = [];
+    FakeStripeState::$invoices = [];
 
     // Defaults; a test overrides any of them with a later `on()`.
     $fake->on('post', '/v1/accounts', fn ($params) => stripeFixture('account_pending', ['id' => $id('acct'), 'email' => $params['email'] ?? null]))
@@ -137,6 +181,19 @@ function fakeStripe(): FakeStripeHttpClient
             'reason' => $params['reason'] ?? null,
             'metadata' => $params['metadata'] ?? [],
         ]))
+        ->on('post', '/v1/customers', fn ($params) => stripeFixture('customer', ['id' => $id('cus'), 'name' => $params['name'] ?? null, 'email' => $params['email'] ?? null, 'metadata' => $params['metadata'] ?? []]))
+        ->on('get', '/v1/subscriptions/(sub_\w+)', fn ($params, $path) => FakeStripeState::subscription(basename($path)))
+        ->on('post', '/v1/subscriptions/(sub_\w+)', fn ($params, $path) => FakeStripeState::update(basename($path), $params))
+        ->on('delete', '/v1/subscriptions/(sub_\w+)', fn ($params, $path) => FakeStripeState::cancel(basename($path)))
+        ->on('get', '/v1/invoices/(in_\w+)', fn ($params, $path) => FakeStripeState::$invoices[basename($path)] ?? stripeFixture('invoice', ['id' => basename($path)]))
+        ->on('post', '/v1/application_fees/(fee_\w+)/refunds', fn ($params, $path) => [
+            'id' => $id('fr'),
+            'object' => 'fee_refund',
+            'amount' => (int) $params['amount'],
+            'currency' => 'usd',
+            'fee' => basename(dirname($path)),
+            'metadata' => $params['metadata'] ?? [],
+        ])
         ->on('get', '/v1/balance', stripeFixture('balance'))
         ->on('get', '/v1/payouts', stripeFixture('payouts'));
 

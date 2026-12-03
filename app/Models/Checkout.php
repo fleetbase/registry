@@ -21,6 +21,10 @@ class Checkout extends Model
 
     public const SOURCE_WEBSITE = 'website';
 
+    public const MODE_PAYMENT = 'payment';
+
+    public const MODE_SUBSCRIPTION = 'subscription';
+
     public const STATUS_OPEN = 'open';
 
     public const STATUS_COMPLETE = 'complete';
@@ -34,7 +38,7 @@ class Checkout extends Model
     protected $fillable = [
         'extension_uuid', 'organization_uuid', 'account_uuid', 'instance_uuid', 'source', 'status', 'amount',
         'currency', 'fee_amount', 'fee_rate_bps', 'price_snapshot', 'stripe_checkout_session_id', 'checkout_url',
-        'purchase_uuid', 'expires_at', 'completed_at',
+        'purchase_uuid', 'expires_at', 'completed_at', 'mode', 'subscription_uuid',
     ];
 
     protected $hidden = ['id', 'stripe_checkout_session_id'];
@@ -71,6 +75,11 @@ class Checkout extends Model
     public function purchase(): BelongsTo
     {
         return $this->belongsTo(Purchase::class, 'purchase_uuid', 'uuid');
+    }
+
+    public function subscription(): BelongsTo
+    {
+        return $this->belongsTo(Subscription::class, 'subscription_uuid', 'uuid');
     }
 
     /**

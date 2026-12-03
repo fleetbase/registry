@@ -1,6 +1,5 @@
 <?php
 
-use App\Models\Checkout;
 use App\Models\Price;
 use App\Models\Release;
 use App\Models\Token;
@@ -183,19 +182,6 @@ it('needs payouts set up before a subscription price', function () {
 
     $this->putJson('/v1/publisher/extensions/'.$listing->slug.'/price', ['model' => 'subscription', 'plans' => [['interval' => 'month', 'amount' => 1900]]])
         ->assertStatus(422);
-});
-
-it('does not sell a subscription listing through the one-time checkout', function () {
-    [, , $listing] = sellableListing(1900, [], ['model' => 'subscription', 'interval' => 'month']);
-    [, $organization] = buyerOrganization();
-    actingAsInstance(buyerInstance($organization));
-
-    $this->postJson('/v1/instances/me/purchases/checkout', ['extension' => $listing->slug, 'return_url' => 'https://console.example/x'])
-        ->assertStatus(422)
-        ->assertExactJson(['errors' => ["{$listing->name} is sold as a subscription, which this registry cannot sell yet."]]);
-
-    expect(Checkout::count())->toBe(0)
-        ->and(stripe()->sent('post', '/v1/checkout/sessions'))->toBe([]);
 });
 
 it('sends the next release to review when a plan changes, but not for a new trial length', function () {

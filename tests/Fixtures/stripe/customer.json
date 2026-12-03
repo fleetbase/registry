@@ -1,0 +1,12 @@
+{
+  "id": "cus_QfLmTGlobex0001",
+  "object": "customer",
+  "address": null,
+  "created": 1792800000,
+  "email": null,
+  "invoice_settings": { "default_payment_method": null },
+  "livemode": false,
+  "metadata": {},
+  "name": null,
+  "tax_exempt": "none"
+}

@@ -53,6 +53,7 @@ class CheckoutController extends Controller
             "{$site}/account/billing/{$organization->slug}",
             "{$site}/extensions/{$extension->slug}",
             ['account' => $account, 'email' => $account->email],
+            ['interval' => $request->input('interval'), 'subscriptions' => true],
         );
 
         Event::record('checkout.started', $checkout, $account, ['extension' => $extension->public_id, 'source' => Checkout::SOURCE_WEBSITE], $request->ip());
@@ -67,7 +68,7 @@ class CheckoutController extends Controller
     {
         $checkout = Checkout::query()
             ->where('public_id', $handoff)
-            ->with(['extension', 'organization', 'purchase.extension', 'purchase.licence'])
+            ->with(['extension', 'organization', 'purchase.extension', 'purchase.licence', 'subscription.licence'])
             ->first();
 
         if (! $checkout || ! $checkout->organization) {

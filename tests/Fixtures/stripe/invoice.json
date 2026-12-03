@@ -1,0 +1,51 @@
+{
+  "id": "in_1QfLmTInvoice0001",
+  "object": "invoice",
+  "amount_due": 2052,
+  "amount_paid": 2052,
+  "amount_remaining": 0,
+  "attempt_count": 1,
+  "billing_reason": "subscription_create",
+  "collection_method": "charge_automatically",
+  "created": 1792800000,
+  "currency": "usd",
+  "customer": "cus_QfLmTGlobex0001",
+  "customer_email": "buyer@globex.example",
+  "hosted_invoice_url": "https://invoice.stripe.com/i/acct_test/in_1QfLmTInvoice0001",
+  "last_finalization_error": null,
+  "lines": {
+    "object": "list",
+    "data": [
+      { "id": "il_1QfLmTLine000001", "object": "line_item", "amount": 1900, "currency": "usd", "period": { "start": 1792800000, "end": 1795478400 } }
+    ],
+    "has_more": false
+  },
+  "livemode": false,
+  "metadata": {},
+  "parent": {
+    "type": "subscription_details",
+    "quote_details": null,
+    "subscription_details": { "metadata": {}, "subscription": "sub_1QfLmTSubscription01" }
+  },
+  "payments": {
+    "object": "list",
+    "data": [
+      {
+        "id": "inpay_1QfLmTPayment001",
+        "object": "invoice_payment",
+        "amount_paid": 2052,
+        "currency": "usd",
+        "invoice": "in_1QfLmTInvoice0001",
+        "is_default": true,
+        "payment": { "type": "payment_intent", "payment_intent": "pi_3QfLmTSubPayment01" },
+        "status": "paid"
+      }
+    ],
+    "has_more": false
+  },
+  "status": "paid",
+  "subtotal": 1900,
+  "total": 2052,
+  "total_excluding_tax": 1900,
+  "total_taxes": [{ "amount": 152, "tax_behavior": "exclusive", "type": "tax_rate_details" }]
+}

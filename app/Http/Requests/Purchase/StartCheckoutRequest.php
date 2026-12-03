@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Purchase;
 
+use App\Models\Price;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 /**
  * `{extension, organization}` from the website: the extension to buy and the buyer organization
@@ -20,6 +22,8 @@ class StartCheckoutRequest extends FormRequest
         return [
             'extension' => ['required', 'string', 'max:191'],
             'organization' => ['nullable', 'string', 'max:191'],
+            // A subscription's plan; the listing's first when left out.
+            'interval' => ['nullable', 'string', Rule::in(Price::INTERVALS)],
         ];
     }
 }
