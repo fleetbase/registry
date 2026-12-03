@@ -8,7 +8,10 @@ Create two webhook endpoints in the Stripe Dashboard, both pointing at
 `https://<registry>/v1/webhooks/stripe`:
 
 - *Your account*: `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
-  `checkout.session.expired`, `charge.refunded`, `charge.dispute.created`.
+  `checkout.session.expired`, `charge.refunded`, `charge.dispute.created`, and for subscriptions
+  `invoice.paid`, `invoice.payment_failed`, `invoice.finalization_failed`,
+  `customer.subscription.updated`, `customer.subscription.deleted`,
+  `customer.subscription.trial_will_end`.
 - *Connected accounts*: `account.updated`.
 
 Put both signing secrets in `STRIPE_WEBHOOK_SECRET`, comma-separated. After `registry:import`,
@@ -24,7 +27,8 @@ mirrors every paid price that has no Stripe price yet (checkout also does this l
 | `REGISTRY_CHECKOUT_EXPIRES_MINUTES` | `60` | How long a Checkout Session stays open (30 to 1440) |
 | `REGISTRY_CONNECT_COUNTRY` | none | One country for every new Connect account. Empty: the publisher chooses (`country` on `POST …/stripe/account`, asked on the Payouts page). Stripe cannot change an account's country, and without one it would use the platform's |
 | `REGISTRY_COMMERCE_NOTIFY` | none | Comma-separated emails told about new disputes |
-| `REGISTRY_SUBSCRIPTIONS` | `false` | Lets publishers price a listing as a subscription. Leave it off until subscription checkout is deployed: a subscription listing cannot be bought before then |
+| `REGISTRY_SUBSCRIPTIONS` | `false` | Lets publishers price a listing as a subscription, and buyers subscribe. Off, a subscription listing cannot be bought |
+| `REGISTRY_SUBSCRIPTION_GRACE_DAYS` | `3` | Days a subscription's licence outlives the paid period |
 
 **How money moves.** A Checkout Session is a destination charge: the buyer pays the platform,
 `application_fee_amount` (the facilitator fee in effect when the session starts, on the price
@@ -51,8 +55,46 @@ days. It is still one `prices` row and one Stripe product. `amount`, `interval` 
 plan is a recurring Stripe price billed once per interval. A subscription has no sale price.
 Changing a plan's amount replaces that plan's Stripe price only; moving a listing between one-time
 and subscription replaces every price. Archived Stripe prices keep billing the subscriptions already
-on them. This release only stores and shows subscription prices: one-time checkout refuses a
-subscription listing (422), and paid installs of it stay closed until subscription checkout exists.
+on them.
+
+**Subscriptions.** Subscribing is a Checkout Session in `subscription` mode for the buyer
+organization's Stripe customer (`organizations.stripe_customer_id`, created on first use; one-time
+purchases need none). Every invoice is a destination charge to the publisher, made on its behalf,
+with the fee as `application_fee_percent`. The rate is the one in force when the subscription
+starts and it keeps that rate. The listing's trial applies the first time an organization
+subscribes to the extension. An organization has one live subscription per extension (409 for a
+second), and cannot subscribe while it holds a paid licence.
+
+- *The registry's copy.* A `subscriptions` row mirrors the Stripe subscription. `Subscriptions::sync`
+  is its only writer: every webhook handler fetches the subscription from Stripe and writes what
+  it says now, so late, repeated and out-of-order events are harmless. Subscriptions without the
+  registry's metadata (`extension_uuid`, `organization_uuid`) are ignored: the Stripe account may
+  bill other products.
+- *Access.* The licence follows the subscription. While it is `trialing`, `active` or `past_due`
+  (Stripe is retrying the card) the licence expires 3 days after the paid period
+  (`REGISTRY_SUBSCRIPTION_GRACE_DAYS`), and each renewal moves that forward. Once it is `canceled`,
+  `unpaid` or `incomplete_expired` the licence expires at once. Seats stay recorded. Subscribing
+  again takes up the same licence, so installed instances keep their seats.
+- *Money.* Each paid invoice is a `purchases` row (`subscription_uuid`, `stripe_invoice_id`), the
+  first payment and every renewal, so refunds, payouts and the finance reports read them like any
+  sale. Stripe takes `application_fee_percent` on the invoice total including tax; the registry's
+  fee is on the amount before tax, as for one-time sales, so `invoice.paid` refunds the difference
+  of the application fee to the publisher (`meta.fee_charged`, `meta.fee_refunded`).
+- *Ending early.* A dispute, or a full refund of the latest invoice, cancels the Stripe
+  subscription at once and revokes the licence. Refunding an older invoice only returns the money.
+- *A publisher that cannot be paid.* Stripe cannot bill a renewal whose destination account has
+  lost transfers: the invoice stays a draft, nobody is charged, and Stripe keeps the subscription
+  active. So when `account.updated` shows a publisher without transfers, its subscriptions are set
+  to cancel at period end (`cancel_reason: publisher_payouts`), and resumed if transfers return
+  first. A renewal that still fails to finalize (`invoice.finalization_failed`) ends the
+  subscription.
+- *Reconcile.* `php artisan registry:subscriptions-sync` re-reads every subscription Stripe may
+  still bill and corrects any drift. It is scheduled hourly and needs the Laravel scheduler
+  (`php artisan schedule:run` every minute) or its own hourly task. Without it, a missed webhook
+  is corrected only by the licence's expiry.
+
+Not built yet: cancel, resume and the customer portal for buyers, subscription emails (no receipt
+is sent for a subscription invoice), and removing a lapsed extension from a cloud company.
 
 **Licences and seats.** A purchase gives the buyer organization one paid licence with 5 seats.
 A seat is one Fleetbase instance registered to that organization: installing on an instance
@@ -119,7 +161,12 @@ safe.
 | `checkout.session.expired` | The hand-off `expired` |
 | `charge.refunded` | Full refund: purchase `refunded`, licence `revoked` (new installs and updates stop; running instances keep their seat). Partial refund: `meta.amount_refunded` only |
 | `charge.dispute.created` | Purchase `disputed` with the dispute in `meta`, licence `revoked` (`revoked_reason: disputed`; staff reinstate it if the dispute is won), email to `REGISTRY_COMMERCE_NOTIFY` |
-| `account.updated` | The organization's `payout_status` and `meta.stripe` |
+| `account.updated` | The organization's `payout_status` and `meta.stripe`. Its subscriptions are set to cancel at period end when it loses transfers, and resumed when it regains them |
+| `checkout.session.completed` in `subscription` mode | The subscription and its licence, the hand-off `complete` with `subscription` |
+| `invoice.paid` | One purchase per paid invoice, with the fee corrected to the amount before tax; the licence's expiry moves to the new period. A zero invoice (a trial starting) records nothing |
+| `invoice.payment_failed` | The subscription `past_due`; access continues while Stripe retries |
+| `invoice.finalization_failed` | The subscription is cancelled: the renewal cannot be billed |
+| `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.trial_will_end` | The subscription as Stripe has it now: status, period, pending cancellation. An ended subscription expires its licence |
 
 ## Instance checkout
 
@@ -143,13 +190,18 @@ instance token (`Authorization: Bearer flbi_…`).
    sends the operator after paying; `cancel_url` defaults to it. Both must be on the host the
    instance registered (`instances.host`) or its domain: an instance registered as `api.acme.com`
    may use `api.acme.com`, `acme.com` or `console.acme.com`; `localhost` and IP addresses match
-   only themselves (any port). `email` prefills Checkout and is optional. Answers `201`:
+   only themselves (any port). `email` prefills Checkout and is optional. For a listing sold as a
+   subscription, also send `"supports": ["subscriptions"]` (a console that does not is refused
+   with 422, so an older console cannot start a subscription behind a Buy button) and optionally
+   `"interval": "month"` or `"year"` to choose the plan; the listing's first plan is the default.
+   Answers `201`:
 
    ```json
    {
      "handoff": "chk_x1y2z3a4b5",
      "status": "open",
      "source": "instance",
+     "mode": "payment",
      "extension": { "id": "ext_…", "slug": "route-optimizer", "name": "Route Optimizer" },
      "organization": { "id": "org_…", "slug": "globex", "name": "Globex" },
      "amount": 4900,
@@ -158,6 +210,7 @@ instance token (`Authorization: Bearer flbi_…`).
      "expires_at": "2026-10-24T13:00:00.000000Z",
      "completed_at": null,
      "purchase": null,
+     "subscription": null,
      "created_at": "2026-10-24T12:00:00.000000Z"
    }
    ```
@@ -168,6 +221,10 @@ instance token (`Authorization: Bearer flbi_…`).
    is free, does not match the instance's hosting kind, or the publisher cannot take payments yet;
    503 when the registry has no Stripe configuration; 502 when Stripe refuses. An organization
    that already holds a licence may buy again: each purchase is another licence with 5 more seats.
+
+   A subscription checkout answers `"mode": "subscription"` with `amount` as the plan's price
+   per period. It is refused with 409 when the organization already subscribes to the extension
+   or holds a paid licence for it, and with 422 when the listing has no such plan.
 
 2. **Redirect** the operator's browser to `url` (a full-page redirect; Checkout cannot be framed).
 
@@ -181,6 +238,10 @@ instance token (`Authorization: Bearer flbi_…`).
    - `complete`: `purchase` is set, with `status`, `amount_total` (with tax), `amount_tax`,
      `receipt_url` and `licence` (`kind: paid`, `max_activations`). Install as usual; the install
      claims a seat.
+     A subscription checkout completes with `subscription` set: `status` (`trialing` or
+     `active`), `interval`, `amount`, `current_period_end`, `trial_ends_at`,
+     `cancel_at_period_end` and `licence`. Its `purchase` is the first paid invoice and is null
+     while a trial runs, so read the licence from `subscription`.
    - `expired`: the session ran out (or `expires_at` passed) without payment. Offer to start again.
 
    The webhook usually lands within seconds. If it has not after about a minute, tell the

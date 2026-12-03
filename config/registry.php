@@ -144,6 +144,9 @@ return [
         // already priced as subscriptions cannot be bought.
         'subscriptions' => [
             'enabled' => (bool) env('REGISTRY_SUBSCRIPTIONS', false),
+            // Days a subscription's licence outlives the paid period, so access ends on its own
+            // soon after it if Stripe's webhooks stop arriving.
+            'grace_days' => (int) env('REGISTRY_SUBSCRIPTION_GRACE_DAYS', 3),
         ],
 
         // Minutes a Checkout Session stays open (Stripe allows 30 to 1440).

@@ -1,0 +1,44 @@
+{
+  "id": "sub_1QfLmTSubscription01",
+  "object": "subscription",
+  "application_fee_percent": 10.0,
+  "billing_cycle_anchor": 1792800000,
+  "cancel_at": null,
+  "cancel_at_period_end": false,
+  "canceled_at": null,
+  "collection_method": "charge_automatically",
+  "created": 1792800000,
+  "currency": "usd",
+  "customer": "cus_QfLmTGlobex0001",
+  "ended_at": null,
+  "items": {
+    "object": "list",
+    "data": [
+      {
+        "id": "si_QfLmTItem000001",
+        "object": "subscription_item",
+        "current_period_start": 1792800000,
+        "current_period_end": 1795478400,
+        "price": {
+          "id": "price_1QfLmTRegular0001",
+          "object": "price",
+          "currency": "usd",
+          "product": "prod_QfLmTRouteOptimizer",
+          "recurring": { "interval": "month", "interval_count": 1 },
+          "unit_amount": 1900
+        },
+        "quantity": 1
+      }
+    ],
+    "has_more": false
+  },
+  "latest_invoice": "in_1QfLmTInvoice0001",
+  "livemode": false,
+  "metadata": {},
+  "on_behalf_of": "acct_1QfLmTPublisher01",
+  "start_date": 1792800000,
+  "status": "active",
+  "transfer_data": { "amount_percent": null, "destination": "acct_1QfLmTPublisher01" },
+  "trial_end": null,
+  "trial_start": null
+}

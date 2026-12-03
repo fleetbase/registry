@@ -54,6 +54,7 @@ class PurchaseController extends Controller
             $request->input('return_url'),
             $request->input('cancel_url') ?? $request->input('return_url'),
             ['instance' => $instance, 'email' => $request->input('email')],
+            ['interval' => $request->input('interval'), 'subscriptions' => in_array('subscriptions', (array) $request->input('supports', []), true)],
         );
 
         Event::record('checkout.started', $checkout, $instance, ['extension' => $extension->public_id, 'source' => Checkout::SOURCE_INSTANCE], $request->ip());
@@ -73,7 +74,7 @@ class PurchaseController extends Controller
         $checkout = Checkout::query()
             ->where('public_id', $handoff)
             ->where('organization_uuid', $instance->licensingOrganizationUuid())
-            ->with(['extension', 'organization', 'purchase.extension', 'purchase.licence'])
+            ->with(['extension', 'organization', 'purchase.extension', 'purchase.licence', 'subscription.licence'])
             ->first();
 
         if (! $checkout) {
