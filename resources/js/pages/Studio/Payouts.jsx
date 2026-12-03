@@ -116,8 +116,65 @@ function PayoutsBody({ organization, payouts, transactions, filters, error, publ
                     <Stat label="In transit" value={amounts(payouts.balance.in_transit)} hint={scheduleLabel(payouts.schedule) ?? 'On its way to your bank'} />
                 </section>
             )}
+            {payouts?.subscribers?.length > 0 && <Subscribers rows={payouts.subscribers} />}
             <Sales organization={organization} transactions={transactions} filters={filters} />
         </>
+    );
+}
+
+/** Live subscriptions per extension: each renewal appears under Sales when it is paid. */
+function Subscribers({ rows }) {
+    return (
+        <section className="card" aria-labelledby="h-subscribers" data-subscribers>
+            <div className="card-head">
+                <h2 id="h-subscribers" className="h3">
+                    Subscribers
+                </h2>
+            </div>
+            <div className="tbl-wrap">
+                <table className="tbl">
+                    <thead>
+                        <tr>
+                            <th scope="col">Extension</th>
+                            <th scope="col" style={{ textAlign: 'right' }}>
+                                Subscribers
+                            </th>
+                            <th scope="col" style={{ textAlign: 'right' }}>
+                                In a free trial
+                            </th>
+                            <th scope="col" style={{ textAlign: 'right' }}>
+                                Set to end
+                            </th>
+                            <th scope="col" style={{ textAlign: 'right' }}>
+                                Recurring sales
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {rows.map((row) => (
+                            <tr key={`${row.extension.id}-${row.currency}`} data-subscribers-of={row.extension.slug}>
+                                <td>{row.extension.name}</td>
+                                <td className="num" style={{ textAlign: 'right' }}>
+                                    {row.subscribers}
+                                </td>
+                                <td className="num" style={{ textAlign: 'right' }}>
+                                    {row.trialing}
+                                </td>
+                                <td className="num" style={{ textAlign: 'right' }}>
+                                    {row.ending}
+                                </td>
+                                <td className="num" style={{ textAlign: 'right' }}>
+                                    {money(row.mrr, row.currency)}/mo
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+            <div className="card-body">
+                <p className="xs muted">Recurring sales are before tax and Fleetbase’s fee; a yearly plan counts a twelfth, and free trials are not counted until they are billed.</p>
+            </div>
+        </section>
     );
 }
 

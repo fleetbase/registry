@@ -159,4 +159,98 @@ describe('Review/Finance', () => {
         expect(await screen.findByText('Refund of $10 sent to Stripe. The purchase updates when Stripe confirms it.')).toBeInTheDocument();
         expect(reload).toHaveBeenCalled();
     });
+
+    describe('subscriptions', () => {
+        const subscription = (overrides = {}) => ({
+            id: 'sub_1',
+            extension: { id: 'ext_1', slug: 'route-optimizer', name: 'Route Optimizer' },
+            publisher: NORTHWIND,
+            customer: { id: 'org_gx', slug: 'globex', name: 'Globex' },
+            status: 'active',
+            interval: 'month',
+            amount: 1900,
+            currency: 'USD',
+            fee_rate_bps: 1000,
+            cancel_at_period_end: false,
+            cancel_reason: null,
+            current_period_end: '2027-01-03T12:00:00Z',
+            trial_ends_at: null,
+            ended_at: null,
+            created_at: '2026-12-03T12:00:00Z',
+            ...overrides,
+        });
+        const figures = [{ currency: 'USD', subscribers: 3, trialing: 1, past_due: 1, ending: 1, mrr: 3483, fee_mrr: 348 }];
+        const row = (id) => within(document.querySelector(`[data-subscription="${id}"]`));
+
+        it('shows recurring revenue now and each subscription with what happens next', () => {
+            const subscriptions = {
+                data: [
+                    subscription(),
+                    subscription({ id: 'sub_ending', cancel_at_period_end: true, cancel_reason: 'publisher_payouts' }),
+                    subscription({ id: 'sub_ended', status: 'canceled', ended_at: '2026-12-01T12:00:00Z', cancel_reason: 'disputed' }),
+                ],
+                meta: { total: 3 },
+            };
+            renderFinance({ summary: { ...SUMMARY, subscriptions: figures }, subscriptions });
+
+            const recurring = within(document.querySelector('[data-recurring="USD"]'));
+            expect(recurring.getByText('$3.48/mo')).toBeInTheDocument();
+            expect(recurring.getByText('$34.83/mo')).toBeInTheDocument();
+            expect(recurring.getByText('1 in a free trial')).toBeInTheDocument();
+            expect(recurring.getByText('1 set to end, 1 payment failing')).toBeInTheDocument();
+
+            expect(row('sub_1').getByText('Globex')).toBeInTheDocument();
+            expect(row('sub_1').getByText('Northwind Labs')).toBeInTheDocument();
+            expect(row('sub_1').getByText('$19/mo')).toBeInTheDocument();
+            expect(row('sub_1').getByText('10% fee')).toBeInTheDocument();
+            expect(row('sub_1').getByText('Renews 3 Jan 2027')).toBeInTheDocument();
+            expect(row('sub_ending').getByText('Ends 3 Jan 2027')).toBeInTheDocument();
+            expect(row('sub_ending').getByText('Publisher cannot be paid')).toBeInTheDocument();
+            expect(row('sub_ended').getByText('Ended 1 Dec 2026')).toBeInTheDocument();
+            expect(row('sub_ended').getByText('Payment disputed')).toBeInTheDocument();
+            expect(row('sub_ended').queryByRole('button')).not.toBeInTheDocument();
+        });
+
+        it('filters the list without reloading the report', () => {
+            renderFinance({ subscriptions: { data: [], meta: { total: 0 } }, filters: { from: '2026-10-01', status: 'paid' } });
+
+            expect(screen.getByText('No subscriptions to show.')).toBeInTheDocument();
+            fireEvent.change(document.querySelector('[data-filter="subscriptions"]'), { target: { value: 'ended' } });
+            expect(get).toHaveBeenLastCalledWith(
+                '/review/finance',
+                { from: '2026-10-01', status: 'paid', subscriptions: 'ended' },
+                expect.objectContaining({ only: ['subscriptions', 'filters'] })
+            );
+        });
+
+        it('cancels at period end by default, or at once, with a note', async () => {
+            post.mockResolvedValue(subscription({ cancel_at_period_end: true, cancel_reason: 'staff' }));
+            renderFinance({ subscriptions: { data: [subscription()], meta: { total: 1 } } });
+
+            fireEvent.click(document.querySelector('[data-cancel="sub_1"]'));
+            const dialog = within(screen.getByRole('dialog', { name: 'Cancel Globex’s subscription to Route Optimizer?' }));
+            expect(dialog.getByText(/Globex keeps Route Optimizer until then and is not charged again/)).toBeInTheDocument();
+            fireEvent.change(document.querySelector('[data-cancel-note]'), { target: { value: ' Asked by email ' } });
+            fireEvent.click(dialog.getByRole('button', { name: 'Cancel at period end' }));
+
+            await waitFor(() => expect(post).toHaveBeenCalledWith('/admin/subscriptions/sub_1/cancel', { note: 'Asked by email' }));
+            expect(await screen.findByText('Globex’s subscription to Route Optimizer ends on 3 Jan 2027.')).toBeInTheDocument();
+            expect(reload).toHaveBeenCalled();
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+            fireEvent.click(document.querySelector('[data-cancel="sub_1"]'));
+            fireEvent.click(screen.getByRole('radio', { name: /^Now\./ }));
+            fireEvent.click(screen.getByRole('button', { name: 'End it now' }));
+            await waitFor(() => expect(post).toHaveBeenLastCalledWith('/admin/subscriptions/sub_1/cancel', { now: true }));
+        });
+
+        it('offers only ending now for one already set to end', () => {
+            renderFinance({ subscriptions: { data: [subscription({ cancel_at_period_end: true, cancel_reason: 'buyer' })], meta: { total: 1 } } });
+
+            fireEvent.click(document.querySelector('[data-cancel="sub_1"]'));
+            expect(screen.getByRole('radio', { name: /At the end of the paid period/ })).toBeDisabled();
+            expect(screen.getByRole('radio', { name: /^Now\./ })).toBeChecked();
+            expect(screen.getByRole('button', { name: 'End it now' })).toBeInTheDocument();
+        });
+    });
 });

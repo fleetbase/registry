@@ -47,13 +47,17 @@ To stop before the first charge, cancel the subscription on the billing page or 
 
 @if ($reason === 'publisher_payouts')
 The publisher of {{ $extension }} cannot take payments right now, so the subscription will not renew. You are not charged again.
+@elseif ($reason === 'listing')
+{{ $extension }} is no longer sold on the registry, so the subscription will not renew. You are not charged again.
+@elseif ($reason === 'staff')
+Fleetbase cancelled the subscription, and it will not renew. You are not charged again.
 @else
 The subscription was cancelled and will not renew. You are not charged again.
 @endif
 
-{{ $organization }} keeps {{ $extension }}, with updates, until **{{ $periodEnd }}**.
+{{ $organization }} keeps {{ $extension }} until **{{ $periodEnd }}**.
 
-@if ($reason !== 'publisher_payouts')
+@if ($reason === null || $reason === 'buyer')
 You can resume the subscription before then on the billing page or in your console.
 @endif
 @break
@@ -67,6 +71,8 @@ The renewal could not be billed because the publisher of {{ $extension }} cannot
 The latest payment was refunded in full, so the subscription ended.
 @elseif ($reason === 'disputed')
 The latest payment was disputed with the card issuer, so the subscription ended.
+@elseif ($reason === 'staff')
+Fleetbase ended the subscription.
 @endif
 
 {{ $extension }} gets no more updates or new installs for {{ $organization }}. To use it again, subscribe from its page or from your console.

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Publisher;
 
 use App\Actions\ChangeExtensionVisibility;
 use App\Commerce\PriceCatalog;
+use App\Commerce\Subscriptions;
 use App\Http\Requests\Publisher\ApplyManifestListingRequest;
 use App\Http\Requests\Publisher\CreateExtensionRequest;
 use App\Http\Requests\Publisher\UpdateExtensionRequest;
@@ -267,10 +268,10 @@ class ExtensionController extends PublisherController
      * PUT /v1/publisher/extensions/{slug}/price — `{model, amount, currency}`, or for a
      * subscription `{model, plans, trial_days}`. Paid pricing needs the organization's Stripe
      * Connect account. The price takes effect at once for new buyers (running subscriptions keep
-     * the price they started on); under D6 a price that differs from the last release's snapshot
+     * the price they started on, and a listing made free stops renewing them); under D6 a price that differs from the last release's snapshot
      * sends the next release to human review.
      */
-    public function price(UpdatePriceRequest $request, PriceCatalog $catalog, string $slug): PublisherExtensionResource
+    public function price(UpdatePriceRequest $request, PriceCatalog $catalog, Subscriptions $subscriptions, string $slug): PublisherExtensionResource
     {
         $extension = $this->findExtension($request, $slug, ['organization', 'price']);
         $model = $request->input('model');
@@ -307,6 +308,9 @@ class ExtensionController extends PublisherController
         $price->save();
 
         Event::record('extension.price_changed', $extension, $this->account($request), ['from' => $before, 'to' => $attributes]);
+
+        // A listing made free stops renewing its subscriptions; one sold again resumes them.
+        $subscriptions->followListing($extension->setRelation('price', $price));
 
         if ($extension->status === Extension::STATUS_PUBLISHED) {
             CatalogCache::flush();

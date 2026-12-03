@@ -153,6 +153,23 @@ describe('Payouts', () => {
         expect(screen.getByTestId('connect-tax-registrations')).toBeInTheDocument();
     });
 
+    it('lists subscribers per extension with what they bring in each month', () => {
+        const payouts = {
+            connect: { connected: true, payout_status: 'enabled', default_currency: 'USD' },
+            balance: { available: [], pending: [], in_transit: [] },
+            subscribers: [{ extension: { id: 'ext_1', slug: 'route-optimizer', name: 'Route Optimizer' }, currency: 'USD', subscribers: 3, trialing: 1, past_due: 0, ending: 1, mrr: 3483 }],
+        };
+        const { container, rerender } = render(<Payouts organizations={[acme]} organization={acme} payouts={payouts} transactions={transactions} stripe={stripe} />);
+
+        const row = within(container.querySelector('[data-subscribers-of="route-optimizer"]'));
+        expect(row.getByText('Route Optimizer')).toBeInTheDocument();
+        expect(row.getByText('3')).toBeInTheDocument();
+        expect(row.getByText('$34.83/mo')).toBeInTheDocument();
+
+        rerender(<Payouts organizations={[acme]} organization={acme} payouts={{ ...payouts, subscribers: [] }} transactions={transactions} stripe={stripe} />);
+        expect(container.querySelector('[data-subscribers]')).not.toBeInTheDocument();
+    });
+
     it('says when payments are not set up on the registry', () => {
         render(<Payouts organizations={[acme]} organization={acme} payouts={null} transactions={null} stripe={{ configured: false }} />);
         expect(screen.getByText(/Payments are not set up on this registry yet/)).toBeInTheDocument();
@@ -314,6 +331,30 @@ describe('Subscriptions on the billing page', () => {
         expect(row().queryByRole('button')).not.toBeInTheDocument();
     });
 
+    it('offers no Resume when the listing is no longer sold or Fleetbase cancelled', () => {
+        const ending = { ...subscription, cancel_at_period_end: true };
+        render(
+            <Billing
+                organizations={[acme]}
+                organization={acme}
+                purchases={[]}
+                subscriptions={[
+                    { ...ending, cancel_reason: 'listing' },
+                    { ...ending, id: 'sub_2', cancel_reason: 'staff' },
+                    { ...ending, id: 'sub_3', cancel_reason: null },
+                ]}
+                licences={[]}
+            />
+        );
+
+        expect(row().getByText('Ends 3 Jan 2027: the extension is no longer sold')).toBeInTheDocument();
+        expect(row().queryByRole('button')).not.toBeInTheDocument();
+        expect(row('sub_2').getByText('Ends 3 Jan 2027: cancelled by Fleetbase')).toBeInTheDocument();
+        expect(row('sub_2').queryByRole('button')).not.toBeInTheDocument();
+        // Cancelled in Stripe's portal: no reason recorded, and the buyer can undo it.
+        expect(row('sub_3').getByRole('button', { name: 'Resume' })).toBeInTheDocument();
+    });
+
     it('opens Stripe’s portal for the card and invoices', async () => {
         const user = userEvent.setup();
         const assign = vi.fn();
@@ -426,6 +467,21 @@ describe('Subscribe on the website', () => {
         await user.click(screen.getByRole('button', { name: 'Start 14-day free trial' }));
         expect(api.post).toHaveBeenCalledWith('purchases/checkout', { extension: 'route-optimizer', organization: 'globex', interval: 'month' });
         vi.unstubAllGlobals();
+    });
+
+    it('offers Manage instead when the chosen organization already subscribes', async () => {
+        const user = userEvent.setup();
+        const both = { organizations: [...account.organizations, { id: 'org_initech', slug: 'initech', name: 'Initech', role: 'admin', is_personal: false }] };
+        render(<BuyPanel extension={extension} account={both} subscribed={['globex']} />);
+
+        expect(screen.getByText(/Globex subscribes to this extension/)).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Manage subscription' })).toHaveAttribute('href', '/account/billing/globex');
+        expect(screen.queryByRole('button', { name: /Subscribe for/ })).not.toBeInTheDocument();
+        expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+
+        await user.selectOptions(screen.getByLabelText('Subscribe for'), 'initech');
+        expect(screen.getByRole('button', { name: 'Subscribe for $19/mo' })).toBeInTheDocument();
+        expect(screen.queryByRole('link', { name: 'Manage subscription' })).not.toBeInTheDocument();
     });
 
     it('asks visitors to sign in to subscribe', () => {

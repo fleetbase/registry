@@ -2,6 +2,7 @@
 
 namespace App\Releases;
 
+use App\Commerce\Subscriptions;
 use App\Jobs\RunReleaseChecks;
 use App\Mail\ReleaseDecisionMail;
 use App\Models\Account;
@@ -397,7 +398,8 @@ class ReleasePipeline
     }
 
     /**
-     * Take a listing out of the catalog and the package endpoints. Releases are untouched.
+     * Take a listing out of the catalog and the package endpoints. Releases are untouched. Its
+     * subscriptions stop renewing, and resume if the suspension is lifted before they end.
      */
     public function suspend(Extension $extension, Account $staff, string $reason): Extension
     {
@@ -413,6 +415,8 @@ class ReleasePipeline
 
             Event::record('extension.suspended', $extension, $staff, ['reason' => $reason]);
             CatalogCache::flush();
+            // Nobody should be charged again for a listing they can no longer install or update.
+            app(Subscriptions::class)->followListing($extension);
         }
 
         return $extension;
@@ -445,6 +449,7 @@ class ReleasePipeline
 
         Event::record('extension.unsuspended', $extension, $staff, ['reason' => $reason, 'status' => $previous, 'suspension' => $suspension]);
         CatalogCache::flush();
+        app(Subscriptions::class)->followListing($extension);
 
         return $extension;
     }

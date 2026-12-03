@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\FacilitatorFeeController;
 use App\Http\Controllers\Admin\FinanceController;
 use App\Http\Controllers\Admin\LicenceController as AdminLicenceController;
 use App\Http\Controllers\Admin\ReviewController;
+use App\Http\Controllers\Admin\SubscriptionController as AdminSubscriptionController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\SessionController;
@@ -200,6 +201,8 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
         Route::get('finance/purchases', [FinanceController::class, 'purchases'])->name('finance.purchases');
         Route::get('finance/monthly.csv', [FinanceController::class, 'export'])->name('finance.export');
         Route::post('purchases/{purchase}/refund', [FinanceController::class, 'refund'])->name('purchases.refund');
+        Route::get('subscriptions', [AdminSubscriptionController::class, 'index'])->name('subscriptions.index');
+        Route::post('subscriptions/{subscription}/cancel', [AdminSubscriptionController::class, 'cancel'])->name('subscriptions.cancel');
         Route::get('instances/{instance}/compatibility', [CompatibilityController::class, 'show'])->name('instances.compatibility');
     });
 

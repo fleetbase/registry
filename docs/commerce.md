@@ -89,6 +89,12 @@ second), and cannot subscribe while it holds a paid licence.
   to cancel at period end (`cancel_reason: publisher_payouts`), and resumed if transfers return
   first. A renewal that still fails to finalize (`invoice.finalization_failed`) ends the
   subscription.
+- *A listing that stops being sold.* When staff suspend a listing, or its publisher makes it
+  free, its subscriptions are set to cancel at period end (`cancel_reason: listing`), and resumed
+  if it is sold again before then (unsuspended, or priced again). A change of price or plan, or a
+  switch to a one-time price, leaves running subscriptions on the price they started with. A
+  subscription is resumed only when nothing else stands in the way: the listing is sold and its
+  publisher can be paid.
 - *Reconcile.* `php artisan registry:subscriptions-sync` re-reads every subscription Stripe may
   still bill and corrects any drift. It is scheduled hourly and needs the Laravel scheduler
   (`php artisan schedule:run` every minute) or its own hourly task. Without it, a missed webhook
@@ -97,8 +103,9 @@ second), and cannot subscribe while it holds a paid licence.
 - *The buyer's controls.* Owners, admins and billing members of the buyer organization cancel on
   its billing page or from a console. Cancelling stops the renewal: the subscription runs to the
   end of the paid period (`cancel_at_period_end`, `cancel_reason: buyer`) and can be resumed until
-  then. One set to end because its publisher cannot be paid cannot be resumed (409), and an ended
-  one is subscribed to again from the extension's page. The card and past invoices are managed in
+  then. The buyer can resume only a cancellation they made: one set to end because its publisher
+  cannot be paid, its listing is no longer sold, or staff cancelled it, cannot be resumed (409).
+  An ended one is subscribed to again from the extension's page. The card and past invoices are managed in
   Stripe's customer portal, opened for the organization's customer; set
   `STRIPE_PORTAL_CONFIGURATION` to a configuration that allows the payment method and invoice
   history only, so cancelling stays with the registry.
@@ -126,14 +133,14 @@ Personal token or website session.
 | `GET /v1/organizations/{slug}/stripe[?refresh=1]` | members (refresh: owners, admins) | `connected`, `payout_status` (`pending`, `restricted`, `enabled`, `rejected`), `can_receive_payments`, `requirements_due`, country, default currency |
 | `POST /v1/organizations/{slug}/stripe/account` | owners, admins | Create the Express account (once; 201, then 200). `country` (ISO 3166-1 alpha-2, the organization's country; required unless `REGISTRY_CONNECT_COUNTRY` is set) decides onboarding and payout currency and cannot change later |
 | `POST /v1/organizations/{slug}/stripe/account-session` | owners, admins | `client_secret` and `publishable_key` for Connect.js: onboarding, account management, notification banner, payouts, tax settings and registrations |
-| `GET /v1/organizations/{slug}/payouts` | owners, admins, billing | Connect status, `balance` (`available`, `pending`, `in_transit` per currency), payout `schedule`, the last 10 payouts |
+| `GET /v1/organizations/{slug}/payouts` | owners, admins, billing | Connect status, `balance` (`available`, `pending`, `in_transit` per currency), payout `schedule`, the last 10 payouts, and `subscribers` per extension and currency: `subscribers` (live), `trialing`, `past_due`, `ending`, `mrr` (monthly recurring sales before tax and fee; a yearly plan counts a twelfth, trials are not counted) |
 | `GET /v1/organizations/{slug}/payouts/transactions?from=&to=&status=&extension=&page=` | owners, admins, billing | Sales of the organization's extensions: `gross`, `fee`, `net`, `tax`, `refunded`, `status`, `customer`; `totals` per currency, leaving out refunded sales |
 | `GET /v1/organizations/{slug}/payouts/transactions.csv` | owners, admins, billing | The same sales (same filters) as CSV |
 | `GET /v1/organizations/{slug}/billing/purchases` | owners, admins, billing | What the organization bought: amount, tax, who bought it, status, Stripe receipt URL, licence |
 | `GET /v1/organizations/{slug}/billing/licences` | members | Licences with seat use and the instances activated on each; `subscription` on a subscribed one |
 | `GET /v1/organizations/{slug}/billing/subscriptions` | owners, admins, billing | The organization's subscriptions, live ones first: `status`, `interval`, `amount`, `current_period_end`, `trial_ends_at`, `cancel_at_period_end`, `cancel_reason`, `ended_at`, the latest `receipt_url`, `extension`, `licence` |
 | `POST /v1/organizations/{slug}/billing/subscriptions/{id}/cancel` | owners, admins, billing | Stop the renewal; it ends with the paid period. 409 once it has ended |
-| `POST /v1/organizations/{slug}/billing/subscriptions/{id}/resume` | owners, admins, billing | Undo a pending cancellation. 409 if it has ended or its publisher cannot be paid |
+| `POST /v1/organizations/{slug}/billing/subscriptions/{id}/resume` | owners, admins, billing | Undo a pending cancellation the buyer made. 409 if it has ended, or was set to end for another reason (`publisher_payouts`, `listing`, `staff`) |
 | `POST /v1/organizations/{slug}/billing/portal` | owners, admins, billing | `url` of a Stripe customer portal session that returns to `/account/billing/{slug}`. 409 if the organization never subscribed |
 | `POST /v1/purchases/checkout` | owners, admins, billing of the buyer | Website checkout: `extension`, `organization`, and for a subscription optionally `interval` (`month` or `year`; the first plan is the default). Returns a hand-off (the object shown under [Instance checkout](#instance-checkout)); Stripe returns the buyer to `/account/billing/{slug}?handoff=` |
 | `GET /v1/purchases/{handoff}` | members of the buyer | The hand-off |
@@ -157,9 +164,11 @@ are minor units per currency. Every bucket carries:
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /v1/admin/finance?from=&to=` | `totals` per currency, `months` per month and currency, `publishers` per organization and currency (highest fee revenue first). Default range: the last 12 months including this one |
+| `GET /v1/admin/finance?from=&to=` | `totals` per currency, `months` per month and currency, `publishers` per organization and currency (highest fee revenue first). Default range: the last 12 months including this one. `subscriptions` is outside the range: live subscriptions now, per currency, with `subscribers`, `trialing`, `past_due`, `ending`, `mrr` and `fee_mrr` (Fleetbase's fee on `mrr`, at each subscription's own rate) |
 | `GET /v1/admin/finance/purchases?from=&to=&status=&publisher=&extension=&page=` | Purchases newest first: publisher, customer, gross, fee, net, `refunded`, `fee_refunded`, `refundable` (what is left; 0 while disputed), `dispute`, Stripe ids |
 | `GET /v1/admin/finance/monthly.csv?from=&to=[&by=publisher]` | One row per month and currency (and publisher), the fields above in major units |
+| `GET /v1/admin/subscriptions?status=&publisher=&extension=&customer=&page=` | Subscriptions newest first: extension, publisher, customer, plan, `fee_rate_bps`, state, `cancel_reason`, Stripe ids. `status` is `live` (the default), `ending` (live and set to cancel), `ended`, `all`, or one of Stripe's statuses |
+| `POST /v1/admin/subscriptions/{id}/cancel` | `now` (boolean), `note`. Without `now` it stops renewing and ends with the paid period; with it, it ends at once and its licence expires. Nothing is refunded: refund the invoice separately when one is due. Sets `cancel_reason: staff`, which the buyer cannot resume; records `subscription.cancelled_by_staff`. 409 once it has ended |
 | `POST /v1/admin/purchases/{id}/refund` | `amount` (minor units, defaults to what is left), `reason` (`requested_by_customer`, `duplicate`, `fraudulent`), `note`. Creates a Stripe refund on the payment intent with `reverse_transfer` and `refund_application_fee`, so the publisher and Fleetbase each give back their share; records `purchase.refund_requested`. Answers 202: the purchase turns `refunded` and its licence `revoked` when `charge.refunded` arrives. 409 when already refunded or disputed (answer disputes in the Stripe Dashboard), 422 above what is left, 502 when Stripe refuses |
 
 Refund from the Finance page (`/review/finance`) rather than the Stripe Dashboard: a Dashboard

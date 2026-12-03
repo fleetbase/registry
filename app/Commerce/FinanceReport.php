@@ -3,6 +3,7 @@
 namespace App\Commerce;
 
 use App\Models\Purchase;
+use App\Models\Subscription;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 
@@ -41,7 +42,9 @@ class FinanceReport
      * Totals per currency, per month and currency, and per publisher and currency (highest fee
      * revenue first).
      *
-     * @return array{from: string, to: string, totals: list<array>, months: list<array>, publishers: list<array>}
+     * `subscriptions` is not part of the range: it is the live subscriptions now, per currency.
+     *
+     * @return array{from: string, to: string, totals: list<array>, months: list<array>, publishers: list<array>, subscriptions: list<array>}
      */
     public function summary(): array
     {
@@ -53,7 +56,22 @@ class FinanceReport
             'totals' => $buckets['totals'],
             'months' => $buckets['months'],
             'publishers' => $buckets['publishers'],
+            'subscriptions' => static::subscriptions(),
         ];
+    }
+
+    /**
+     * Live subscriptions now, per currency: how many, how many are in a trial, past due or set
+     * to end, the monthly recurring amount before tax and Fleetbase's fee on it.
+     *
+     * @return list<array>
+     */
+    public static function subscriptions(): array
+    {
+        $rows = Subscription::figures(Subscription::query(), fn () => 'all')['all'] ?? [];
+        ksort($rows);
+
+        return array_values($rows);
     }
 
     /**
