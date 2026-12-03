@@ -403,6 +403,22 @@ The previous Verdaccio-based registry is kept in [`legacy/`](legacy/LEGACY.md) a
 by the same workflow until it is retired. [docs/cutover.md](docs/cutover.md) is the runbook for
 moving Fleetbase Cloud from it to this service.
 
+### Releasing
+
+The version is written once, as `version` in [`composer.json`](composer.json); `GET /v1` reports
+it. To release:
+
+1. Open a branch named `release/v<version>`.
+2. Set `version` in `composer.json`, then run `composer update --lock` so `composer.lock` matches.
+3. Replace [`RELEASE.md`](RELEASE.md) with this release's notes. Its first line must name the
+   version.
+4. Merge the branch into `main`.
+
+On the merge, [`release.yml`](.github/workflows/release.yml) checks that the branch name,
+`composer.json` and `RELEASE.md` agree and pushes the tag, and
+[`create-release.yml`](.github/workflows/create-release.yml) publishes the GitHub Release from it.
+A release does not deploy: push the tag to `deploy/<stack>` for that.
+
 ## Documentation
 
 | Page | Covers |
