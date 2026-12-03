@@ -194,14 +194,23 @@ describe('Studio pricing', () => {
 describe('a subscription on the extension page', () => {
     const extension = { ...listing(subscription), id: 'ext_1', hosting: 'cloud', publisher: { id: 'org_pub', slug: 'acme', name: 'Acme Fleet Tools' }, packages: {}, screenshots: [] };
 
-    it('shows both plans and the trial, and no one-time Buy', () => {
+    it('shows both plans and the trial, and asks visitors to sign in to subscribe', () => {
         const { container } = render(<ExtensionShow extension={extension} releases={[]} compatibility={null} />);
 
         expect(screen.getByText('Subscription, per organization')).toBeInTheDocument();
         expect(screen.getByText('$19/mo')).toBeInTheDocument();
         expect(container.querySelector('[data-plans]')).toHaveTextContent('or $190/yr · 14-day free trial');
-        expect(container.querySelector('[data-subscribe-soon]')).toBeInTheDocument();
+        expect(container.querySelector('[data-subscribe-soon]')).not.toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Sign in to subscribe' })).toHaveAttribute('href', '/sign-in');
         expect(screen.queryByRole('link', { name: 'Sign in to buy' })).not.toBeInTheDocument();
         expect(screen.getByText(/choose Subscribe and pay with Stripe/)).toBeInTheDocument();
+    });
+
+    it('says subscribing is not open while the registry has it switched off', () => {
+        page.props.commerce.subscriptions = false;
+        const { container } = render(<ExtensionShow extension={extension} releases={[]} compatibility={null} />);
+
+        expect(container.querySelector('[data-subscribe-soon]')).toHaveTextContent('Subscribing is not open on this registry yet.');
+        expect(screen.queryByRole('link', { name: /Sign in to/ })).not.toBeInTheDocument();
     });
 });

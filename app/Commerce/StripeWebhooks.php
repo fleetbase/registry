@@ -4,6 +4,7 @@ namespace App\Commerce;
 
 use App\Mail\DisputeOpenedMail;
 use App\Mail\PurchaseReceiptMail;
+use App\Mail\SubscriptionMail;
 use App\Models\Checkout;
 use App\Models\Event;
 use App\Models\Extension;
@@ -88,7 +89,8 @@ class StripeWebhooks
                     'invoice.paid' => $this->subscriptions()->recordInvoice($object),
                     'invoice.payment_failed' => $this->invoiceFailed($object),
                     'invoice.finalization_failed' => $this->invoiceUnbillable($object),
-                    'customer.subscription.updated', 'customer.subscription.deleted', 'customer.subscription.trial_will_end' => $this->subscriptionChanged($object),
+                    'customer.subscription.updated', 'customer.subscription.deleted' => $this->subscriptionChanged($object),
+                    'customer.subscription.trial_will_end' => $this->trialEnding($object),
                 };
             });
         } catch (UniqueConstraintViolationException) {
@@ -216,7 +218,14 @@ class StripeWebhooks
         $checkout = Checkout::query()->where('stripe_checkout_session_id', $session->id)->lockForUpdate()->first()
             ?? Checkout::findById($session->metadata['handoff'] ?? null);
 
+        $this->subscriptions()->rememberEmail($subscription, $session->customer_details['email'] ?? $session->customer_email ?? null);
+
         if ($checkout && $checkout->status !== Checkout::STATUS_COMPLETE) {
+            // A paid start is announced by its receipt (`invoice.paid`); a trial has none.
+            if ($subscription->status === Subscription::STATUS_TRIALING) {
+                $this->subscriptions()->notify($subscription, SubscriptionMail::STARTED);
+            }
+
             $checkout->forceFill([
                 'status' => Checkout::STATUS_COMPLETE,
                 'subscription_uuid' => $subscription->uuid,
@@ -236,6 +245,10 @@ class StripeWebhooks
 
         if ($subscription) {
             Event::record('subscription.payment_failed', $subscription, null, ['invoice' => $invoice->id, 'attempts' => (int) ($invoice['attempt_count'] ?? 0)]);
+            // Once per invoice: Stripe retries several times.
+            if ((int) ($invoice['attempt_count'] ?? 1) <= 1 && $subscription->isLive()) {
+                $this->subscriptions()->notify($subscription, SubscriptionMail::PAYMENT_FAILED);
+            }
         }
     }
 
@@ -263,6 +276,18 @@ class StripeWebhooks
     protected function subscriptionChanged(StripeSubscription $subscription): void
     {
         $this->subscriptions()->sync($subscription->id);
+    }
+
+    /**
+     * Three days before a trial's first charge (the Stripe account's setting).
+     */
+    protected function trialEnding(StripeSubscription $stripe): void
+    {
+        $subscription = $this->subscriptions()->sync($stripe->id);
+
+        if ($subscription && $subscription->status === Subscription::STATUS_TRIALING && ! $subscription->cancel_at_period_end) {
+            $this->subscriptions()->notify($subscription, SubscriptionMail::TRIAL_ENDING);
+        }
     }
 
     protected function subscriptions(): Subscriptions

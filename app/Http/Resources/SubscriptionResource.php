@@ -27,6 +27,10 @@ class SubscriptionResource extends FleetbaseResource
             'trial_ends_at' => $this->trial_ends_at,
             'canceled_at' => $this->canceled_at,
             'ended_at' => $this->ended_at,
+            // Why it is ending or ended, when it was not the plain end of a cancelled period:
+            // `buyer`, `publisher_payouts`, `unbillable`, `refunded`, `disputed`.
+            'cancel_reason' => $this->meta['cancel_reason'] ?? null,
+            'receipt_url' => $this->whenLoaded('latestPurchase', fn () => $this->latestPurchase?->receipt_url),
             'licence' => $this->whenLoaded('licence', fn () => $this->licence ? (new LicenceResource($this->licence))->resolve($request) : null),
             'created_at' => $this->created_at,
         ];

@@ -2,22 +2,25 @@ import { useEffect, useState } from 'react';
 import { Link, router } from '@inertiajs/react';
 import SiteLayout from '../../layouts/SiteLayout';
 import AccountHeader from '../../components/account/AccountHeader';
+import Dialog from '../../components/Dialog';
 import Icon from '../../components/Icon';
 import { StatusChip } from '../../components/Status';
+import { useToast } from '../../components/Toasts';
 import { EmptyState, Note } from '../../components/Ui';
 import { api } from '../../lib/api';
-import { money, shortDate } from '../../lib/format';
-import { purchaseStatus } from '../../lib/statuses';
+import { money, planLabel, shortDate, toDate } from '../../lib/format';
+import { purchaseStatus, subscriptionEnded, subscriptionStatus } from '../../lib/statuses';
 
 /** How long the page waits for Stripe's webhook after the buyer returns, polling every 2 s. */
 export const FINALIZE_TIMEOUT_MS = 60_000;
 
 /**
- * An organization's billing: what it bought (who bought it, the amount, Stripe's receipt) and its
- * licences with the instances holding a seat. After a website checkout Stripe returns here with
- * `?handoff=`, and the page shows Finalizing until the webhook has created the purchase.
+ * An organization's billing: its subscriptions (cancel, resume, Stripe's portal for the card), what
+ * it bought (who bought it, the amount, Stripe's receipt) and its licences with the instances
+ * holding a seat. After a website checkout Stripe returns here with `?handoff=`, and the page
+ * shows Finalizing until the webhook has created the purchase.
  */
-export default function Billing({ organizations = [], organization, purchases = null, licences = [], checkout }) {
+export default function Billing({ organizations = [], organization, purchases = null, subscriptions = null, licences = [], checkout }) {
     return (
         <SiteLayout title={organization ? `${organization.name} · Billing` : 'Billing'}>
             <div className="wrap page">
@@ -35,6 +38,7 @@ export default function Billing({ organizations = [], organization, purchases = 
                     ) : (
                         <>
                             {checkout && <Handoff organization={organization} checkout={checkout} />}
+                            {subscriptions?.length > 0 && <Subscriptions organization={organization} subscriptions={subscriptions} />}
                             {purchases ? (
                                 <Purchases purchases={purchases} />
                             ) : (
@@ -100,7 +104,7 @@ function Handoff({ organization, checkout: initial }) {
                     window.clearInterval(timer);
                     setCheckout(next);
                     if (next.status === 'complete') {
-                        router.reload({ only: ['purchases', 'licences'] });
+                        router.reload({ only: ['purchases', 'subscriptions', 'licences'] });
                     }
                 }
             } catch {
@@ -111,11 +115,12 @@ function Handoff({ organization, checkout: initial }) {
     }, [checkout.status, checkout.handoff, cancelled]);
 
     const name = checkout.extension?.name ?? 'the extension';
+    const subscribing = checkout.mode === 'subscription';
     if (checkout.status === 'complete') {
         return (
             <Note tone="ok" icon="check" data-handoff="complete">
                 <span className="small">
-                    {organization.name} now holds a licence for {name}. Install it from your console’s Extensions page.
+                    {organization.name} now {subscribing ? 'subscribes to' : 'holds a licence for'} {name}. Install it from your console’s Extensions page.
                 </span>
             </Note>
         );
@@ -132,9 +137,169 @@ function Handoff({ organization, checkout: initial }) {
     return (
         <Note tone="info" icon="spinner" role="status" data-handoff="open">
             <span className="small">
-                {timedOut ? `Stripe has not confirmed the payment for ${name} yet. It appears here once it does; you can leave this page.` : `Finalizing your purchase of ${name}…`}
+                {timedOut
+                    ? `Stripe has not confirmed the ${subscribing ? 'subscription to' : 'payment for'} ${name} yet. It appears here once it does; you can leave this page.`
+                    : `Finalizing your ${subscribing ? 'subscription to' : 'purchase of'} ${name}…`}
             </span>
         </Note>
+    );
+}
+
+/** What happens next to a subscription, in one line. */
+export function subscriptionNext(subscription) {
+    const end = shortDate(subscription.current_period_end);
+    if (subscriptionEnded(subscription)) {
+        const why = { refunded: ', refunded', disputed: ', payment disputed', unbillable: ', its publisher could not take payments' }[subscription.cancel_reason] ?? '';
+        return `Ended ${shortDate(subscription.ended_at ?? subscription.canceled_at)}${why}`;
+    }
+    if (subscription.cancel_at_period_end) {
+        return subscription.cancel_reason === 'publisher_payouts' ? `Ends ${end}: its publisher cannot take payments right now` : `Ends ${end}, not renewing`;
+    }
+    if (subscription.status === 'past_due') {
+        return 'Stripe is retrying the card. Update it to keep access.';
+    }
+    if (subscription.status === 'trialing') {
+        return `First charge ${shortDate(subscription.trial_ends_at ?? subscription.current_period_end)}`;
+    }
+    return `Renews ${end}`;
+}
+
+/** The organization's subscriptions: cancel at the end of the paid period, undo that, and Stripe's portal for the card and invoices. */
+function Subscriptions({ organization, subscriptions: initial }) {
+    const toast = useToast();
+    const [subscriptions, setSubscriptions] = useState(initial);
+    const [cancelling, setCancelling] = useState(null);
+    const [busy, setBusy] = useState(null);
+
+    useEffect(() => {
+        setSubscriptions(initial);
+    }, [initial]);
+
+    async function change(subscription, action) {
+        setBusy(subscription.id);
+        try {
+            const next = await api.post(`organizations/${organization.slug}/billing/subscriptions/${subscription.id}/${action}`);
+            setSubscriptions((list) => list.map((item) => (item.id === next.id ? next : item)));
+            setCancelling(null);
+            toast(
+                action === 'cancel'
+                    ? `${subscription.extension?.name ?? 'The subscription'} ends on ${shortDate(next.current_period_end)}.`
+                    : `${subscription.extension?.name ?? 'The subscription'} renews as before.`
+            );
+            router.reload({ only: ['subscriptions', 'licences'] });
+        } catch (e) {
+            toast(e.message, { type: 'error' });
+        } finally {
+            setBusy(null);
+        }
+    }
+
+    async function portal() {
+        setBusy('portal');
+        try {
+            const { url } = await api.post(`organizations/${organization.slug}/billing/portal`);
+            window.location.assign(url);
+        } catch (e) {
+            toast(e.message, { type: 'error' });
+            setBusy(null);
+        }
+    }
+
+    return (
+        <section className="card" aria-labelledby="h-subscriptions" data-subscriptions>
+            <div className="card-head row between wrapflex" style={{ gap: 8 }}>
+                <h2 id="h-subscriptions" className="h3">
+                    Subscriptions
+                </h2>
+                <button type="button" className="btn btn-sm" onClick={portal} disabled={busy === 'portal'} aria-busy={busy === 'portal' || undefined} data-portal>
+                    {busy === 'portal' ? 'Opening Stripe…' : 'Card and invoices'}
+                    <Icon name="external" size={14} />
+                </button>
+            </div>
+            <div className="tbl-wrap">
+                <table className="tbl">
+                    <thead>
+                        <tr>
+                            <th scope="col">Extension</th>
+                            <th scope="col">Plan</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Next</th>
+                            <th scope="col">
+                                <span className="sr-only">Actions</span>
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {subscriptions.map((subscription) => {
+                            const s = subscriptionStatus(subscription);
+                            const ended = subscriptionEnded(subscription);
+                            return (
+                                <tr key={subscription.id} data-subscription={subscription.id}>
+                                    <td>{subscription.extension ? <Link href={`/extensions/${subscription.extension.slug}`}>{subscription.extension.name}</Link> : 'Removed extension'}</td>
+                                    <td className="num nowrap">{planLabel(subscription, subscription.currency)}</td>
+                                    <td>
+                                        <StatusChip tone={s.tone} icon={s.icon}>
+                                            {s.label}
+                                        </StatusChip>
+                                    </td>
+                                    <td className="small">{subscriptionNext(subscription)}</td>
+                                    <td style={{ textAlign: 'right' }}>
+                                        <span className="row" style={{ gap: 12, justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
+                                            {subscription.receipt_url && (
+                                                <a href={subscription.receipt_url} target="_blank" rel="noreferrer" className="nowrap">
+                                                    Receipt <Icon name="external" size={14} />
+                                                </a>
+                                            )}
+                                            {ended ? (
+                                                subscription.extension && <Link href={`/extensions/${subscription.extension.slug}`}>Subscribe again</Link>
+                                            ) : subscription.cancel_at_period_end ? (
+                                                subscription.cancel_reason !== 'publisher_payouts' && (
+                                                    <button type="button" className="btn btn-sm" onClick={() => change(subscription, 'resume')} disabled={busy === subscription.id}>
+                                                        Resume
+                                                    </button>
+                                                )
+                                            ) : (
+                                                <button type="button" className="btn btn-sm" onClick={() => setCancelling(subscription)} disabled={busy === subscription.id}>
+                                                    Cancel
+                                                </button>
+                                            )}
+                                        </span>
+                                    </td>
+                                </tr>
+                            );
+                        })}
+                    </tbody>
+                </table>
+            </div>
+
+            <Dialog
+                open={Boolean(cancelling)}
+                title={`Cancel the subscription to ${cancelling?.extension?.name ?? 'this extension'}?`}
+                labelledBy="cancel-subscription-title"
+                onClose={() => setCancelling(null)}
+                footer={
+                    <>
+                        <button type="button" className="btn" onClick={() => setCancelling(null)}>
+                            Keep subscription
+                        </button>
+                        <button type="button" className="btn btn-primary" onClick={() => change(cancelling, 'cancel')} disabled={busy === cancelling?.id} data-confirm-cancel>
+                            {busy === cancelling?.id && <Icon name="spinner" spin />}
+                            Cancel subscription
+                        </button>
+                    </>
+                }
+            >
+                {cancelling && (
+                    <ul className="stack ink2" style={{ margin: 0, paddingLeft: 18 }}>
+                        <li>
+                            {organization.name} keeps {cancelling.extension?.name ?? 'the extension'} until {shortDate(cancelling.current_period_end)}, and is not charged again.
+                        </li>
+                        <li>After that date its licence expires, and it can no longer be installed or updated from this registry.</li>
+                        <li>You can resume the subscription any time before then.</li>
+                    </ul>
+                )}
+            </Dialog>
+        </section>
     );
 }
 
@@ -204,6 +369,12 @@ function Purchases({ purchases }) {
     );
 }
 
+/** A licence past its expiry: a subscription that ended, or one whose payment has failed past the grace days. */
+function expired(licence) {
+    const expires = toDate(licence.expires_at);
+    return Boolean(expires && expires.getTime() <= Date.now());
+}
+
 function Licences({ licences }) {
     return (
         <section className="card" aria-labelledby="h-licences" data-licences>
@@ -223,10 +394,14 @@ function Licences({ licences }) {
                             <div className="row between wrapflex" style={{ gap: 8 }}>
                                 <span className="h4">{licence.extension?.name ?? 'Removed extension'}</span>
                                 <span className="row" style={{ gap: 8 }}>
-                                    <StatusChip tone="idle">{licence.kind === 'paid' ? 'Paid' : 'Free'}</StatusChip>
+                                    <StatusChip tone="idle">{licence.subscription ? 'Subscription' : licence.kind === 'paid' ? 'Paid' : 'Free'}</StatusChip>
                                     {licence.status === 'revoked' ? (
                                         <StatusChip tone="fail" icon="x">
                                             Revoked{licence.revoked_reason === 'refunded' ? ' (refunded)' : ''}
+                                        </StatusChip>
+                                    ) : expired(licence) ? (
+                                        <StatusChip tone="idle" icon="minus">
+                                            Expired {shortDate(licence.expires_at)}
                                         </StatusChip>
                                     ) : (
                                         <StatusChip tone="ok" icon="check">

@@ -2,6 +2,7 @@
 
 namespace App\Commerce;
 
+use App\Mail\SubscriptionMail;
 use App\Models\Checkout;
 use App\Models\Event;
 use App\Models\Extension;
@@ -13,10 +14,12 @@ use App\Models\Subscription;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Stripe\Charge;
 use Stripe\Exception\InvalidRequestException;
 use Stripe\Invoice;
 use Stripe\Subscription as StripeSubscription;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 /**
  * Keeps the registry's subscriptions in line with Stripe. `sync` is the only writer of a
@@ -101,11 +104,17 @@ class Subscriptions
                     'to' => $subscription->status,
                     'reason' => $subscription->meta['cancel_reason'] ?? null,
                 ]));
+                if ($subscription->hasEnded()) {
+                    $this->notify($subscription, SubscriptionMail::ENDED);
+                }
             } elseif ($was['cancelling'] !== (bool) $subscription->cancel_at_period_end) {
                 Event::record($subscription->cancel_at_period_end ? 'subscription.cancel_scheduled' : 'subscription.resumed', $subscription, null, array_filter([
                     'ends_at' => $subscription->current_period_end?->toIso8601String(),
                     'reason' => $subscription->meta['cancel_reason'] ?? null,
                 ]));
+                if ($subscription->cancel_at_period_end && $subscription->isLive()) {
+                    $this->notify($subscription, SubscriptionMail::CANCEL_SCHEDULED);
+                }
             }
 
             return $subscription;
@@ -195,6 +204,9 @@ class Subscriptions
                 $checkout->forceFill(['purchase_uuid' => $purchase->uuid])->save();
             }
 
+            $this->rememberEmail($subscription, $invoice['customer_email'] ?? null);
+            $this->notify($subscription, SubscriptionMail::RECEIPT, $purchase);
+
             Event::record($first ? 'subscription.paid' : 'subscription.renewed', $purchase, $subscription->account, [
                 'subscription' => $subscription->public_id,
                 'extension' => $subscription->extension?->public_id,
@@ -205,6 +217,82 @@ class Subscriptions
 
             return $purchase;
         });
+    }
+
+    /**
+     * The buyer cancels: the subscription runs to the end of the paid period, then ends. Asking
+     * again changes nothing. A subscription that has ended cannot be cancelled.
+     */
+    public function cancelForBuyer(Subscription $subscription): Subscription
+    {
+        if (! $subscription->isLive()) {
+            throw new ConflictHttpException('This subscription has already ended.');
+        }
+
+        return $subscription->cancel_at_period_end ? $subscription : $this->cancelAtPeriodEnd($subscription, 'buyer');
+    }
+
+    /**
+     * The buyer undoes a pending cancellation. Refused once the subscription has ended, and while
+     * it is set to end because its publisher cannot be paid: renewals could not be billed.
+     */
+    public function resumeForBuyer(Subscription $subscription): Subscription
+    {
+        if (! $subscription->isLive()) {
+            throw new ConflictHttpException('This subscription has ended. Subscribe again from the extension\'s page.');
+        }
+
+        if (! $subscription->cancel_at_period_end) {
+            return $subscription;
+        }
+
+        if (($subscription->meta['cancel_reason'] ?? null) === 'publisher_payouts') {
+            throw new ConflictHttpException('This subscription cannot be resumed: its publisher cannot take payments right now.');
+        }
+
+        return $this->resume($subscription);
+    }
+
+    /**
+     * A link to Stripe's customer portal for the organization: its card and its invoices. Uses
+     * the registry's portal configuration when one is set (`STRIPE_PORTAL_CONFIGURATION`), else
+     * the Stripe account's default.
+     */
+    public function portalUrl(Organization $organization, string $returnUrl): string
+    {
+        if (blank($organization->stripe_customer_id)) {
+            throw new ConflictHttpException("{$organization->name} has no subscriptions to manage yet.");
+        }
+
+        return Stripe::client()->billingPortal->sessions->create(array_filter([
+            'customer' => $organization->stripe_customer_id,
+            'return_url' => $returnUrl,
+            'configuration' => config('services.stripe.portal_configuration'),
+        ]))->url;
+    }
+
+    /**
+     * Keep the email the buyer gave Stripe, so notices reach whoever pays.
+     */
+    public function rememberEmail(Subscription $subscription, ?string $email): void
+    {
+        if (filled($email) && ($subscription->meta['email'] ?? null) !== $email) {
+            $subscription->forceFill(['meta' => array_merge((array) $subscription->meta, ['email' => $email])])->save();
+        }
+    }
+
+    /**
+     * Email the buyer about the subscription once the surrounding transaction commits. Never
+     * throws: a mail failure must not undo what Stripe reported.
+     */
+    public function notify(Subscription $subscription, string $kind, ?Purchase $purchase = null): void
+    {
+        $to = $subscription->meta['email'] ?? $subscription->account?->email;
+        if (blank($to)) {
+            return;
+        }
+
+        DB::afterCommit(fn () => rescue(fn () => Mail::to($to)->send(new SubscriptionMail($subscription, $kind, $purchase))));
     }
 
     /**

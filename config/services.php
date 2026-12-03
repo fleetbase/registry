@@ -53,6 +53,9 @@ return [
         // Stripe-Notice headers (test and sandbox only) are advisory; stripe-php raises them as PHP
         // warnings, which Laravel turns into exceptions after the call has already succeeded.
         'suppress_notices' => (bool) env('STRIPE_SUPPRESS_NOTICES', true),
+        // The customer portal configuration (bpc_…) subscribers manage their card and invoices
+        // with; empty uses the Stripe account's default configuration.
+        'portal_configuration' => env('STRIPE_PORTAL_CONFIGURATION'),
     ],
 
 ];
