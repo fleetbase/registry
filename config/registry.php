@@ -1,5 +1,7 @@
 <?php
 
+use App\Support\ReleaseVersion;
+
 return [
 
     /*
@@ -8,7 +10,9 @@ return [
     |--------------------------------------------------------------------------
     */
 
-    'version' => env('REGISTRY_VERSION', '2.0.0-dev'),
+    // The release this code is: `version` in composer.json. A release branch sets it and the release
+    // workflow refuses to tag unless it matches, so GET /v1 always reports what is deployed.
+    'version' => ReleaseVersion::read(dirname(__DIR__).'/composer.json'),
 
     // Absolute base URL written into package metadata (npm dist.tarball, Composer dist.url).
     // Empty means the request's own scheme and host.

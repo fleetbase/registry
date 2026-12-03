@@ -100,6 +100,6 @@ it('moves the service info to GET /v1', function () {
     $this->getJson('/v1')
         ->assertOk()
         ->assertJsonPath('service', config('app.name'))
-        ->assertJsonPath('version', config('registry.version'))
+        ->assertJsonPath('version', json_decode(file_get_contents(base_path('composer.json')), true)['version'])
         ->assertJsonPath('catalog', url('/v1/catalog/extensions'));
 });

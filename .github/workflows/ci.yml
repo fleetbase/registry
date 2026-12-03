@@ -43,6 +43,11 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
 
+      # composer.json carries the service's version, and the version is part of the lock's hash:
+      # a version bump without `composer update --lock` fails here instead of warning on every install.
+      - name: Check composer.lock matches composer.json
+        run: composer validate --no-check-publish --no-check-all
+
       - name: Prepare environment
         run: |
           cp .env.example .env
