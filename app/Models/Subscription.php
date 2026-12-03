@@ -6,8 +6,10 @@ use App\Casts\Money;
 use App\Traits\HasPublicId;
 use App\Traits\HasUuid;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * The registry's copy of a Stripe subscription: a buyer organization paying every month or year
@@ -33,6 +35,9 @@ class Subscription extends Model
 
     /** Stripe will not bill these again. */
     public const ENDED = [self::STATUS_CANCELED, 'unpaid', 'incomplete_expired'];
+
+    /** What a listed subscription carries: its extension, licence and latest receipt. */
+    public const LISTED = ['extension', 'organization', 'licence', 'latestPurchase'];
 
     protected $table = 'subscriptions';
 
@@ -83,6 +88,28 @@ class Subscription extends Model
     public function purchases(): HasMany
     {
         return $this->hasMany(Purchase::class, 'subscription_uuid', 'uuid');
+    }
+
+    /** The most recent paid invoice. */
+    public function latestPurchase(): HasOne
+    {
+        return $this->hasOne(Purchase::class, 'subscription_uuid', 'uuid')->latestOfMany('id');
+    }
+
+    /**
+     * An organization's subscriptions as its buyers see them: live ones first, then newest.
+     *
+     * @return Collection<int, static>
+     */
+    public static function listFor(string $organizationUuid): Collection
+    {
+        return static::query()
+            ->where('organization_uuid', $organizationUuid)
+            ->with(self::LISTED)
+            ->orderByRaw('case when status in (?, ?, ?) then 0 else 1 end', self::LIVE)
+            ->orderByDesc('id')
+            ->limit(500)
+            ->get();
     }
 
     public function scopeLive(Builder $query): Builder

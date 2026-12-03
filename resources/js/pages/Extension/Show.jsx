@@ -287,8 +287,8 @@ export default function ExtensionShow({ extension, releases, compatibility }) {
                                     </div>
                                     {extension.price?.on_sale && <StatusChip tone="you">On sale</StatusChip>}
                                 </div>
-                                {paid && !subscription && !owns && commerce?.enabled && <BuyPanel extension={extension} account={auth?.account} />}
-                                {subscription && !owns && (
+                                {paid && !owns && commerce?.enabled && (!subscription || commerce.subscriptions) && <BuyPanel extension={extension} account={auth?.account} />}
+                                {subscription && !owns && !(commerce?.enabled && commerce.subscriptions) && (
                                     <Note tone="info" data-subscribe-soon>
                                         <span className="small">Subscribing is not open on this registry yet.</span>
                                     </Note>
@@ -629,32 +629,39 @@ function Lightbox({ extension, screenshots, index: start, onClose }) {
 const BUYING_ROLES = ['owner', 'admin', 'billing'];
 
 /**
- * Buy on the website: pick one of your organizations (owners, admins, billing members) and go to
- * Stripe's hosted checkout. Stripe returns to the organization's billing page.
+ * Buy or subscribe on the website: pick one of your organizations (owners, admins, billing
+ * members), and for a subscription its plan, then go to Stripe's hosted checkout. Stripe returns
+ * to the organization's billing page.
  */
 export function BuyPanel({ extension, account }) {
+    const price = extension.price;
+    const subscription = isSubscription(price);
+    const plans = subscription ? (price.plans?.length ? price.plans : [{ amount: price.amount, interval: price.interval }]) : [];
+    const trialDays = subscription ? (price.trial_days ?? 0) : 0;
     const organizations = (account?.organizations ?? []).filter((organization) => BUYING_ROLES.includes(organization.role) && organization.id !== extension.publisher?.id);
     const [organization, setOrganization] = useState(organizations.find((item) => !item.is_personal)?.slug ?? organizations[0]?.slug ?? '');
+    const [period, setPeriod] = useState(plans[0]?.interval ?? null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(null);
+    const plan = plans.find((item) => item.interval === period) ?? plans[0];
 
     if (!account) {
         return (
             <Link href={`/sign-in`} className="btn btn-primary w-full" data-buy="sign-in">
-                Sign in to buy
+                {subscription ? 'Sign in to subscribe' : 'Sign in to buy'}
             </Link>
         );
     }
 
     if (organizations.length === 0) {
-        return <span className="xs muted">To buy, ask an owner of your organization for the billing role.</span>;
+        return <span className="xs muted">To {subscription ? 'subscribe' : 'buy'}, ask an owner of your organization for the billing role.</span>;
     }
 
     async function buy() {
         setBusy(true);
         setError(null);
         try {
-            const checkout = await api.post('purchases/checkout', { extension: extension.slug, organization });
+            const checkout = await api.post('purchases/checkout', { extension: extension.slug, organization, ...(subscription ? { interval: plan.interval } : {}) });
             window.location.assign(checkout.url);
         } catch (e) {
             setError(e.message);
@@ -662,11 +669,27 @@ export function BuyPanel({ extension, account }) {
         }
     }
 
+    const action = !subscription
+        ? `Buy for ${money(price.effective_amount ?? price.amount, price.currency)}`
+        : trialDays > 0
+          ? `Start ${trialDays}-day free trial`
+          : `Subscribe for ${planLabel(plan, price.currency)}`;
+
     return (
-        <div className="col" style={{ gap: 8 }} data-buy>
+        <div className="col" style={{ gap: 8 }} data-buy={subscription ? 'subscription' : 'one_time'}>
+            {plans.length > 1 && (
+                <Segmented
+                    label="Billing period"
+                    role="radio"
+                    value={plan.interval}
+                    onChange={setPeriod}
+                    className="w-full"
+                    options={plans.map((item) => ({ value: item.interval, label: `${PLAN_NAMES[item.interval] ?? item.interval} · ${planLabel(item, price.currency)}` }))}
+                />
+            )}
             {organizations.length > 1 && (
                 <label className="field">
-                    <span className="label">Buy for</span>
+                    <span className="label">{subscription ? 'Subscribe for' : 'Buy for'}</span>
                     <select className="select" value={organization} onChange={(e) => setOrganization(e.target.value)}>
                         {organizations.map((item) => (
                             <option key={item.id} value={item.slug}>
@@ -677,14 +700,20 @@ export function BuyPanel({ extension, account }) {
                 </label>
             )}
             <button type="button" className="btn btn-primary w-full" onClick={buy} disabled={busy || !organization} aria-busy={busy || undefined}>
-                {busy ? 'Opening Stripe…' : `Buy for ${money(extension.price.effective_amount ?? extension.price.amount, extension.price.currency)}`}
+                {busy ? 'Opening Stripe…' : action}
             </button>
             {error && (
                 <span className="xs" role="alert" style={{ color: 'var(--fail)' }}>
                     {error}
                 </span>
             )}
-            <span className="xs muted">Tax is added at checkout where it applies. Paid securely with Stripe.</span>
+            <span className="xs muted" data-buy-terms>
+                {subscription
+                    ? `${trialDays > 0 ? `Free for ${trialDays} days, then ${planLabel(plan, price.currency)}` : `Renews every ${plan.interval}`} until you cancel. Tax is added at checkout where it applies. Paid securely with Stripe.`
+                    : 'Tax is added at checkout where it applies. Paid securely with Stripe.'}
+            </span>
         </div>
     );
 }
+
+const PLAN_NAMES = { month: 'Monthly', year: 'Yearly' };

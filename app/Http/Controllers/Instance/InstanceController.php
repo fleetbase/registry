@@ -180,7 +180,7 @@ class InstanceController extends Controller
 
         $licences = Licence::query()
             ->where('organization_uuid', $instance->licensingOrganizationUuid())
-            ->with(['extension', 'purchase'])
+            ->with(['extension', 'purchase', 'subscription'])
             ->withCount('activeActivations')
             ->addSelect(['activated_here' => LicenceActivation::query()
                 ->selectRaw('count(*)')

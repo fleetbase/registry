@@ -99,3 +99,26 @@ export function payoutStatus(status) {
 export function purchaseStatus(status) {
     return PURCHASE_STATUSES[status] ?? { tone: 'idle', icon: 'minus', label: status };
 }
+
+const ENDED_SUBSCRIPTION_STATUSES = ['canceled', 'unpaid', 'incomplete_expired'];
+
+export function subscriptionEnded(subscription) {
+    return ENDED_SUBSCRIPTION_STATUSES.includes(subscription?.status);
+}
+
+/** A subscription's state as its buyer reads it: Stripe's status, and whether it is set to end. */
+export function subscriptionStatus(subscription) {
+    if (subscriptionEnded(subscription)) {
+        return { tone: 'idle', icon: 'minus', label: 'Ended' };
+    }
+    if (subscription.cancel_at_period_end) {
+        return { tone: 'you', icon: 'alert', label: 'Ending' };
+    }
+    if (subscription.status === 'past_due') {
+        return { tone: 'fail', icon: 'alert', label: 'Payment failed' };
+    }
+    if (subscription.status === 'trialing') {
+        return { tone: 'ok', icon: 'check', label: 'Free trial' };
+    }
+    return subscription.status === 'active' ? { tone: 'ok', icon: 'check', label: 'Active' } : { tone: 'idle', icon: 'minus', label: subscription.status };
+}

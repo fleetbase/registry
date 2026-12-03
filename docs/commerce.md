@@ -29,6 +29,7 @@ mirrors every paid price that has no Stripe price yet (checkout also does this l
 | `REGISTRY_COMMERCE_NOTIFY` | none | Comma-separated emails told about new disputes |
 | `REGISTRY_SUBSCRIPTIONS` | `false` | Lets publishers price a listing as a subscription, and buyers subscribe. Off, a subscription listing cannot be bought |
 | `REGISTRY_SUBSCRIPTION_GRACE_DAYS` | `3` | Days a subscription's licence outlives the paid period |
+| `STRIPE_PORTAL_CONFIGURATION` | none | The customer portal configuration (`bpc_…`) buyers are sent to. Empty: the Stripe account's default one |
 
 **How money moves.** A Checkout Session is a destination charge: the buyer pays the platform,
 `application_fee_amount` (the facilitator fee in effect when the session starts, on the price
@@ -93,8 +94,21 @@ second), and cannot subscribe while it holds a paid licence.
   (`php artisan schedule:run` every minute) or its own hourly task. Without it, a missed webhook
   is corrected only by the licence's expiry.
 
-Not built yet: cancel, resume and the customer portal for buyers, subscription emails (no receipt
-is sent for a subscription invoice), and removing a lapsed extension from a cloud company.
+- *The buyer's controls.* Owners, admins and billing members of the buyer organization cancel on
+  its billing page or from a console. Cancelling stops the renewal: the subscription runs to the
+  end of the paid period (`cancel_at_period_end`, `cancel_reason: buyer`) and can be resumed until
+  then. One set to end because its publisher cannot be paid cannot be resumed (409), and an ended
+  one is subscribed to again from the extension's page. The card and past invoices are managed in
+  Stripe's customer portal, opened for the organization's customer; set
+  `STRIPE_PORTAL_CONFIGURATION` to a configuration that allows the payment method and invoice
+  history only, so cancelling stays with the registry.
+- *Emails.* The registry sends them, to the email given at checkout or on the latest invoice
+  (else the account that subscribed): a trial starting, a receipt for each paid invoice, the first failed attempt of a
+  renewal, a trial about to end (Stripe's `trial_will_end`, three days before), a cancellation
+  being scheduled, and the subscription ending, with the reason when the buyer did not choose it.
+  If Stripe's own customer emails are on for the account, buyers get both.
+
+Not built yet: removing a lapsed extension from a cloud company.
 
 **Licences and seats.** A purchase gives the buyer organization one paid licence with 5 seats.
 A seat is one Fleetbase instance registered to that organization: installing on an instance
@@ -116,8 +130,12 @@ Personal token or website session.
 | `GET /v1/organizations/{slug}/payouts/transactions?from=&to=&status=&extension=&page=` | owners, admins, billing | Sales of the organization's extensions: `gross`, `fee`, `net`, `tax`, `refunded`, `status`, `customer`; `totals` per currency, leaving out refunded sales |
 | `GET /v1/organizations/{slug}/payouts/transactions.csv` | owners, admins, billing | The same sales (same filters) as CSV |
 | `GET /v1/organizations/{slug}/billing/purchases` | owners, admins, billing | What the organization bought: amount, tax, who bought it, status, Stripe receipt URL, licence |
-| `GET /v1/organizations/{slug}/billing/licences` | members | Licences with seat use and the instances activated on each |
-| `POST /v1/purchases/checkout` | owners, admins, billing of the buyer | Website checkout: `extension`, `organization`. Returns a hand-off (the object shown under [Instance checkout](#instance-checkout)); Stripe returns the buyer to `/account/billing/{slug}?handoff=` |
+| `GET /v1/organizations/{slug}/billing/licences` | members | Licences with seat use and the instances activated on each; `subscription` on a subscribed one |
+| `GET /v1/organizations/{slug}/billing/subscriptions` | owners, admins, billing | The organization's subscriptions, live ones first: `status`, `interval`, `amount`, `current_period_end`, `trial_ends_at`, `cancel_at_period_end`, `cancel_reason`, `ended_at`, the latest `receipt_url`, `extension`, `licence` |
+| `POST /v1/organizations/{slug}/billing/subscriptions/{id}/cancel` | owners, admins, billing | Stop the renewal; it ends with the paid period. 409 once it has ended |
+| `POST /v1/organizations/{slug}/billing/subscriptions/{id}/resume` | owners, admins, billing | Undo a pending cancellation. 409 if it has ended or its publisher cannot be paid |
+| `POST /v1/organizations/{slug}/billing/portal` | owners, admins, billing | `url` of a Stripe customer portal session that returns to `/account/billing/{slug}`. 409 if the organization never subscribed |
+| `POST /v1/purchases/checkout` | owners, admins, billing of the buyer | Website checkout: `extension`, `organization`, and for a subscription optionally `interval` (`month` or `year`; the first plan is the default). Returns a hand-off (the object shown under [Instance checkout](#instance-checkout)); Stripe returns the buyer to `/account/billing/{slug}?handoff=` |
 | `GET /v1/purchases/{handoff}` | members of the buyer | The hand-off |
 
 ## Staff finance and refunds
@@ -162,11 +180,12 @@ safe.
 | `charge.refunded` | Full refund: purchase `refunded`, licence `revoked` (new installs and updates stop; running instances keep their seat). Partial refund: `meta.amount_refunded` only |
 | `charge.dispute.created` | Purchase `disputed` with the dispute in `meta`, licence `revoked` (`revoked_reason: disputed`; staff reinstate it if the dispute is won), email to `REGISTRY_COMMERCE_NOTIFY` |
 | `account.updated` | The organization's `payout_status` and `meta.stripe`. Its subscriptions are set to cancel at period end when it loses transfers, and resumed when it regains them |
-| `checkout.session.completed` in `subscription` mode | The subscription and its licence, the hand-off `complete` with `subscription` |
-| `invoice.paid` | One purchase per paid invoice, with the fee corrected to the amount before tax; the licence's expiry moves to the new period. A zero invoice (a trial starting) records nothing |
-| `invoice.payment_failed` | The subscription `past_due`; access continues while Stripe retries |
+| `checkout.session.completed` in `subscription` mode | The subscription and its licence, the hand-off `complete` with `subscription`; an email when a trial starts |
+| `invoice.paid` | One purchase per paid invoice, with the fee corrected to the amount before tax; the licence's expiry moves to the new period; a receipt email. A zero invoice (a trial starting) records nothing |
+| `invoice.payment_failed` | The subscription `past_due`; access continues while Stripe retries. An email on the first attempt |
 | `invoice.finalization_failed` | The subscription is cancelled: the renewal cannot be billed |
-| `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.trial_will_end` | The subscription as Stripe has it now: status, period, pending cancellation. An ended subscription expires its licence |
+| `customer.subscription.updated`, `customer.subscription.deleted` | The subscription as Stripe has it now: status, period, pending cancellation. An ended subscription expires its licence. An email when a cancellation is scheduled and when it ends |
+| `customer.subscription.trial_will_end` | The same sync, and an email that the trial ends soon unless it is set to cancel |
 
 ## Instance checkout
 
@@ -247,3 +266,14 @@ instance token (`Authorization: Bearer flbi_…`).
    The webhook usually lands within seconds. If it has not after about a minute, tell the
    operator the purchase will appear once Stripe confirms it; the licence arrives by webhook even
    if the console tab is closed, and `GET /v1/instances/me` lists it.
+
+**Subscriptions from a console.** The same instance token manages the subscriptions of its
+organization; the registry does not know which console user is asking, so the console decides who
+may.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /v1/instances/me/subscriptions` | The organization's subscriptions, as on the billing page. Each licence in `GET /v1/instances/me` also carries a `subscription` block (`status`, `interval`, `amount`, `currency`, `current_period_end`, `trial_ends_at`, `cancel_at_period_end`, `ended_at`) |
+| `POST /v1/instances/me/subscriptions/{id}/cancel` | Stop the renewal; it ends with the paid period |
+| `POST /v1/instances/me/subscriptions/{id}/resume` | Undo a pending cancellation |
+| `POST /v1/instances/me/billing/portal` | `return_url` (required, on the instance's host like the checkout URLs). Answers `url`, a Stripe customer portal session for the card and invoices |

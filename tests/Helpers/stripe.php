@@ -194,6 +194,14 @@ function fakeStripe(): FakeStripeHttpClient
             'fee' => basename(dirname($path)),
             'metadata' => $params['metadata'] ?? [],
         ])
+        ->on('post', '/v1/billing_portal/sessions', fn ($params) => [
+            'id' => 'bps_test1',
+            'object' => 'billing_portal.session',
+            'configuration' => $params['configuration'] ?? 'bpc_default',
+            'customer' => $params['customer'],
+            'return_url' => $params['return_url'],
+            'url' => 'https://billing.stripe.com/p/session/test_portal',
+        ])
         ->on('get', '/v1/balance', stripeFixture('balance'))
         ->on('get', '/v1/payouts', stripeFixture('payouts'));
 

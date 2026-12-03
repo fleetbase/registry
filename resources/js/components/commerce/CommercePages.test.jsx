@@ -2,7 +2,7 @@ import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { router } from '@inertiajs/react';
 import Payouts, { scheduleLabel } from '../../pages/Studio/Payouts';
-import Billing from '../../pages/Account/Billing';
+import Billing, { subscriptionNext } from '../../pages/Account/Billing';
 import { BuyPanel } from '../../pages/Extension/Show';
 import { api, ApiError } from '../../lib/api';
 
@@ -214,7 +214,223 @@ describe('Billing', () => {
 
         await act(async () => vi.advanceTimersByTimeAsync(2000));
         expect(screen.getByText(/Acme Fleet Tools now holds a licence for Route Optimizer/)).toBeInTheDocument();
-        expect(router.reload).toHaveBeenCalledWith({ only: ['purchases', 'licences'] });
+        expect(router.reload).toHaveBeenCalledWith({ only: ['purchases', 'subscriptions', 'licences'] });
+    });
+});
+
+describe('Subscriptions on the billing page', () => {
+    const subscription = {
+        id: 'sub_1',
+        extension: { slug: 'route-optimizer', name: 'Route Optimizer' },
+        status: 'active',
+        interval: 'month',
+        amount: 1900,
+        currency: 'USD',
+        cancel_at_period_end: false,
+        cancel_reason: null,
+        current_period_end: '2027-01-03T12:00:00Z',
+        trial_ends_at: null,
+        ended_at: null,
+        receipt_url: 'https://pay.stripe.com/receipts/sub',
+    };
+    const row = (id = 'sub_1') => within(document.querySelector(`[data-subscription="${id}"]`));
+
+    it('lists them with the plan, what happens next and the latest receipt', () => {
+        const trial = { ...subscription, id: 'sub_2', status: 'trialing', trial_ends_at: '2026-12-17T12:00:00Z', receipt_url: null };
+        const late = { ...subscription, id: 'sub_3', status: 'past_due' };
+        const ended = { ...subscription, id: 'sub_4', status: 'canceled', ended_at: '2026-11-30T12:00:00Z', cancel_reason: 'refunded' };
+        render(<Billing organizations={[acme]} organization={acme} purchases={[]} subscriptions={[subscription, trial, late, ended]} licences={[]} />);
+
+        expect(row().getByRole('link', { name: 'Route Optimizer' })).toHaveAttribute('href', '/extensions/route-optimizer');
+        expect(row().getByText('$19/mo')).toBeInTheDocument();
+        expect(row().getByText('Active')).toBeInTheDocument();
+        expect(row().getByText('Renews 3 Jan 2027')).toBeInTheDocument();
+        expect(row().getByRole('link', { name: /Receipt/ })).toHaveAttribute('href', 'https://pay.stripe.com/receipts/sub');
+        expect(row('sub_2').getByText('Free trial')).toBeInTheDocument();
+        expect(row('sub_2').getByText('First charge 17 Dec 2026')).toBeInTheDocument();
+        expect(row('sub_3').getByText('Payment failed')).toBeInTheDocument();
+        expect(row('sub_3').getByText('Stripe is retrying the card. Update it to keep access.')).toBeInTheDocument();
+        expect(row('sub_4').getByText('Ended')).toBeInTheDocument();
+        expect(row('sub_4').getByText('Ended 30 Nov 2026, refunded')).toBeInTheDocument();
+        expect(row('sub_4').getByRole('link', { name: 'Subscribe again' })).toHaveAttribute('href', '/extensions/route-optimizer');
+        expect(row('sub_4').queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('leaves the section out for members and when there is nothing to show', () => {
+        const { container, rerender } = render(<Billing organizations={[acme]} organization={acme} purchases={[]} subscriptions={[]} licences={[]} />);
+        expect(container.querySelector('[data-subscriptions]')).not.toBeInTheDocument();
+
+        rerender(<Billing organizations={[acme]} organization={acme} purchases={null} subscriptions={null} licences={[]} />);
+        expect(container.querySelector('[data-subscriptions]')).not.toBeInTheDocument();
+    });
+
+    it('cancels after a confirmation that names the date, then offers Resume', async () => {
+        const user = userEvent.setup();
+        api.post.mockResolvedValueOnce({ ...subscription, cancel_at_period_end: true, cancel_reason: 'buyer' }).mockResolvedValueOnce(subscription);
+        render(<Billing organizations={[acme]} organization={acme} purchases={[]} subscriptions={[subscription]} licences={[]} />);
+
+        await user.click(row().getByRole('button', { name: 'Cancel' }));
+        const dialog = within(screen.getByRole('dialog', { name: 'Cancel the subscription to Route Optimizer?' }));
+        expect(dialog.getByText(/Acme Fleet Tools keeps Route Optimizer until 3 Jan 2027, and is not charged again/)).toBeInTheDocument();
+        expect(api.post).not.toHaveBeenCalled();
+
+        await user.click(dialog.getByRole('button', { name: 'Cancel subscription' }));
+        expect(api.post).toHaveBeenCalledWith('organizations/acme/billing/subscriptions/sub_1/cancel');
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(row().getByText('Ending')).toBeInTheDocument();
+        expect(row().getByText('Ends 3 Jan 2027, not renewing')).toBeInTheDocument();
+        expect(router.reload).toHaveBeenCalledWith({ only: ['subscriptions', 'licences'] });
+
+        await user.click(row().getByRole('button', { name: 'Resume' }));
+        expect(api.post).toHaveBeenLastCalledWith('organizations/acme/billing/subscriptions/sub_1/resume');
+        expect(row().getByText('Renews 3 Jan 2027')).toBeInTheDocument();
+        expect(row().getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    });
+
+    it('keeps the dialog open and says why when the registry refuses', async () => {
+        const user = userEvent.setup();
+        api.post.mockRejectedValue(new ApiError(409, { errors: ['This subscription has already ended.'] }));
+        render(<Billing organizations={[acme]} organization={acme} purchases={[]} subscriptions={[subscription]} licences={[]} />);
+
+        await user.click(row().getByRole('button', { name: 'Cancel' }));
+        await user.click(screen.getByRole('button', { name: 'Cancel subscription' }));
+        expect(await screen.findByText('This subscription has already ended.')).toBeInTheDocument();
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
+        expect(row().getByText('Active')).toBeInTheDocument();
+    });
+
+    it('offers no Resume when the publisher cannot be paid', () => {
+        render(
+            <Billing
+                organizations={[acme]}
+                organization={acme}
+                purchases={[]}
+                subscriptions={[{ ...subscription, cancel_at_period_end: true, cancel_reason: 'publisher_payouts' }]}
+                licences={[]}
+            />
+        );
+
+        expect(row().getByText('Ends 3 Jan 2027: its publisher cannot take payments right now')).toBeInTheDocument();
+        expect(row().queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('opens Stripe’s portal for the card and invoices', async () => {
+        const user = userEvent.setup();
+        const assign = vi.fn();
+        vi.stubGlobal('location', { ...window.location, assign });
+        api.post.mockResolvedValue({ url: 'https://billing.stripe.com/p/session/test_1' });
+        render(<Billing organizations={[acme]} organization={acme} purchases={[]} subscriptions={[subscription]} licences={[]} />);
+
+        await user.click(screen.getByRole('button', { name: /Card and invoices/ }));
+        expect(api.post).toHaveBeenCalledWith('organizations/acme/billing/portal');
+        expect(assign).toHaveBeenCalledWith('https://billing.stripe.com/p/session/test_1');
+        vi.unstubAllGlobals();
+    });
+
+    it('says what a subscription checkout is waiting for, and reloads the subscriptions when it lands', async () => {
+        vi.useFakeTimers();
+        const checkout = { handoff: 'chk_2', status: 'open', mode: 'subscription', extension: { slug: 'route-optimizer', name: 'Route Optimizer' } };
+        api.get.mockResolvedValueOnce({ ...checkout, status: 'complete' });
+        render(<Billing organizations={[acme]} organization={acme} purchases={[]} subscriptions={[]} licences={[]} checkout={checkout} />);
+
+        expect(screen.getByText('Finalizing your subscription to Route Optimizer…')).toBeInTheDocument();
+        await act(async () => vi.advanceTimersByTimeAsync(2000));
+        expect(screen.getByText(/Acme Fleet Tools now subscribes to Route Optimizer/)).toBeInTheDocument();
+        expect(router.reload).toHaveBeenCalledWith({ only: ['purchases', 'subscriptions', 'licences'] });
+    });
+
+    it('marks a subscribed licence, and one that has expired', () => {
+        const licence = {
+            id: 'lic_1',
+            extension: { name: 'Route Optimizer' },
+            kind: 'paid',
+            status: 'active',
+            max_activations: 5,
+            seats_used: 0,
+            subscription: { id: 'sub_1', status: 'active' },
+        };
+        const { container } = render(
+            <Billing
+                organizations={[acme]}
+                organization={acme}
+                purchases={[]}
+                subscriptions={[]}
+                licences={[
+                    { ...licence, expires_at: '2999-01-06T12:00:00Z' },
+                    { ...licence, id: 'lic_2', expires_at: '2026-01-06T12:00:00Z', subscription: { id: 'sub_2', status: 'canceled' } },
+                ]}
+            />
+        );
+
+        expect(within(container.querySelector('[data-licence="lic_1"]')).getByText('Subscription')).toBeInTheDocument();
+        expect(within(container.querySelector('[data-licence="lic_1"]')).getByText('Active')).toBeInTheDocument();
+        expect(within(container.querySelector('[data-licence="lic_2"]')).getByText('Expired 6 Jan 2026')).toBeInTheDocument();
+    });
+
+    it('describes an ended subscription by why it ended', () => {
+        const ended = { status: 'canceled', ended_at: '2026-11-30T12:00:00Z' };
+        expect(subscriptionNext(ended)).toBe('Ended 30 Nov 2026');
+        expect(subscriptionNext({ ...ended, cancel_reason: 'disputed' })).toBe('Ended 30 Nov 2026, payment disputed');
+        expect(subscriptionNext({ ...ended, cancel_reason: 'unbillable' })).toBe('Ended 30 Nov 2026, its publisher could not take payments');
+    });
+});
+
+describe('Subscribe on the website', () => {
+    const extension = {
+        slug: 'route-optimizer',
+        publisher: { id: 'org_pub' },
+        price: {
+            model: 'subscription',
+            amount: 1900,
+            interval: 'month',
+            currency: 'USD',
+            plans: [
+                { interval: 'month', amount: 1900 },
+                { interval: 'year', amount: 19000 },
+            ],
+            trial_days: 0,
+        },
+    };
+    const account = { organizations: [{ id: 'org_globex', slug: 'globex', name: 'Globex', role: 'owner', is_personal: false }] };
+
+    it('subscribes on the chosen plan and goes to Stripe', async () => {
+        const user = userEvent.setup();
+        const assign = vi.fn();
+        vi.stubGlobal('location', { ...window.location, assign });
+        api.post.mockResolvedValue({ url: 'https://checkout.stripe.com/c/pay/cs_test_2' });
+        const { container } = render(<BuyPanel extension={extension} account={account} />);
+
+        expect(screen.getByRole('radio', { name: 'Monthly · $19/mo' })).toBeChecked();
+        expect(screen.getByRole('button', { name: 'Subscribe for $19/mo' })).toBeInTheDocument();
+        expect(container.querySelector('[data-buy-terms]')).toHaveTextContent('Renews every month until you cancel.');
+
+        await user.click(screen.getByRole('radio', { name: 'Yearly · $190/yr' }));
+        expect(container.querySelector('[data-buy-terms]')).toHaveTextContent('Renews every year until you cancel.');
+        await user.click(screen.getByRole('button', { name: 'Subscribe for $190/yr' }));
+
+        expect(api.post).toHaveBeenCalledWith('purchases/checkout', { extension: 'route-optimizer', organization: 'globex', interval: 'year' });
+        expect(assign).toHaveBeenCalledWith('https://checkout.stripe.com/c/pay/cs_test_2');
+        vi.unstubAllGlobals();
+    });
+
+    it('offers the free trial, with what is charged after it', async () => {
+        const user = userEvent.setup();
+        const assign = vi.fn();
+        vi.stubGlobal('location', { ...window.location, assign });
+        api.post.mockResolvedValue({ url: 'https://checkout.stripe.com/c/pay/cs_test_3' });
+        const single = { ...extension, price: { ...extension.price, plans: [{ interval: 'month', amount: 1900 }], trial_days: 14 } };
+        const { container } = render(<BuyPanel extension={single} account={account} />);
+
+        expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+        expect(container.querySelector('[data-buy-terms]')).toHaveTextContent('Free for 14 days, then $19/mo until you cancel.');
+        await user.click(screen.getByRole('button', { name: 'Start 14-day free trial' }));
+        expect(api.post).toHaveBeenCalledWith('purchases/checkout', { extension: 'route-optimizer', organization: 'globex', interval: 'month' });
+        vi.unstubAllGlobals();
+    });
+
+    it('asks visitors to sign in to subscribe', () => {
+        render(<BuyPanel extension={extension} account={null} />);
+        expect(screen.getByRole('link', { name: 'Sign in to subscribe' })).toHaveAttribute('href', '/sign-in');
     });
 });
 
