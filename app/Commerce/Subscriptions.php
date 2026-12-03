@@ -11,6 +11,7 @@ use App\Models\Licence;
 use App\Models\Organization;
 use App\Models\Purchase;
 use App\Models\Subscription;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -32,6 +33,15 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  */
 class Subscriptions
 {
+    /** Why a subscription is set to end, or ended, kept in its Stripe metadata as `cancel_reason`. */
+    public const REASON_BUYER = 'buyer';
+
+    public const REASON_PAYOUTS = 'publisher_payouts';
+
+    public const REASON_LISTING = 'listing';
+
+    public const REASON_STAFF = 'staff';
+
     /**
      * Days a licence outlives the period Stripe says is paid. If webhooks stop arriving, access
      * then ends on its own shortly after the paid period.
@@ -229,12 +239,13 @@ class Subscriptions
             throw new ConflictHttpException('This subscription has already ended.');
         }
 
-        return $subscription->cancel_at_period_end ? $subscription : $this->cancelAtPeriodEnd($subscription, 'buyer');
+        return $subscription->cancel_at_period_end ? $subscription : $this->cancelAtPeriodEnd($subscription, self::REASON_BUYER);
     }
 
     /**
-     * The buyer undoes a pending cancellation. Refused once the subscription has ended, and while
-     * it is set to end because its publisher cannot be paid: renewals could not be billed.
+     * The buyer undoes a pending cancellation. Refused once the subscription has ended, and when
+     * the buyer did not choose the cancellation: its publisher cannot be paid, the listing is no
+     * longer sold, or staff set it to end.
      */
     public function resumeForBuyer(Subscription $subscription): Subscription
     {
@@ -246,8 +257,14 @@ class Subscriptions
             return $subscription;
         }
 
-        if (($subscription->meta['cancel_reason'] ?? null) === 'publisher_payouts') {
-            throw new ConflictHttpException('This subscription cannot be resumed: its publisher cannot take payments right now.');
+        $refusal = match ($subscription->meta['cancel_reason'] ?? null) {
+            null, self::REASON_BUYER => null,
+            self::REASON_PAYOUTS => 'its publisher cannot take payments right now.',
+            self::REASON_LISTING => 'the extension is no longer sold.',
+            default => 'Fleetbase set it to end.',
+        };
+        if ($refusal) {
+            throw new ConflictHttpException("This subscription cannot be resumed: {$refusal}");
         }
 
         return $this->resume($subscription);
@@ -357,30 +374,95 @@ class Subscriptions
      */
     public function followPayouts(Organization $publisher): int
     {
-        $able = $publisher->canReceivePayments();
+        return $this->follow(
+            Subscription::query()->whereIn('extension_uuid', $publisher->extensions()->pluck('uuid')),
+            $publisher->canReceivePayments(),
+            self::REASON_PAYOUTS,
+        );
+    }
+
+    /**
+     * A listing that is suspended, or that its publisher made free, should not go on charging:
+     * its subscriptions are set to cancel at period end, and resumed if the listing is sold
+     * again before then. A change of price or a switch to a one-time price leaves them running
+     * on the price they started with.
+     *
+     * @return int how many subscriptions changed
+     */
+    public function followListing(Extension $extension): int
+    {
+        return $this->follow(Subscription::query()->where('extension_uuid', $extension->uuid), static::sold($extension), self::REASON_LISTING);
+    }
+
+    /**
+     * Whether a listing is still sold: paid, and not suspended or removed.
+     */
+    public static function sold(Extension $extension): bool
+    {
+        $extension->loadMissing('price');
+
+        return ! $extension->trashed() && $extension->status !== Extension::STATUS_SUSPENDED && $extension->isPaid();
+    }
+
+    /**
+     * Staff cancel a subscription: at the end of the paid period, or at once (no refund; refund
+     * the invoice separately when one is due). The buyer cannot resume it.
+     */
+    public function cancelForStaff(Subscription $subscription, bool $now = false): Subscription
+    {
+        if (! $subscription->isLive()) {
+            throw new ConflictHttpException('This subscription has already ended.');
+        }
+
+        return $now ? $this->end($subscription, self::REASON_STAFF) : $this->cancelAtPeriodEnd($subscription, self::REASON_STAFF);
+    }
+
+    /**
+     * Set the live subscriptions in `$query` to cancel at period end for `$reason` when they can
+     * no longer renew, or resume the ones cancelled for that reason when they can again. One is
+     * resumed only if nothing else stands in the way: its publisher can be paid and its listing
+     * is sold.
+     */
+    protected function follow(Builder $query, bool $able, string $reason): int
+    {
+        // Without Stripe there is nothing to change, and no subscription could have started.
+        if (! Stripe::configured()) {
+            return 0;
+        }
+
         $changed = 0;
 
-        Subscription::query()
+        $query
             ->live()
-            ->whereIn('extension_uuid', $publisher->extensions()->pluck('uuid'))
             // Not able: those still set to renew. Able again: those set to cancel.
             ->where('cancel_at_period_end', $able)
+            ->with(['extension' => fn ($q) => $q->withTrashed()->with(['price', 'organization'])])
             ->get()
-            ->each(function (Subscription $subscription) use ($able, &$changed) {
-                if ($able && ($subscription->meta['cancel_reason'] ?? null) !== 'publisher_payouts') {
+            ->each(function (Subscription $subscription) use ($able, $reason, &$changed) {
+                if ($able && (($subscription->meta['cancel_reason'] ?? null) !== $reason || ! static::renewable($subscription))) {
                     return;
                 }
 
-                // One subscription Stripe refuses must not undo the account update for the rest.
+                // One subscription Stripe refuses must not undo the change for the rest.
                 try {
-                    $able ? $this->resume($subscription) : $this->cancelAtPeriodEnd($subscription, 'publisher_payouts');
+                    $able ? $this->resume($subscription) : $this->cancelAtPeriodEnd($subscription, $reason);
                     $changed++;
                 } catch (\Throwable $e) {
-                    Log::warning('Could not change a subscription after its publisher\'s payouts changed', ['subscription' => $subscription->public_id, 'error' => $e->getMessage()]);
+                    Log::warning('Could not change a subscription that can no longer renew, or can again', ['subscription' => $subscription->public_id, 'reason' => $reason, 'error' => $e->getMessage()]);
                 }
             });
 
         return $changed;
+    }
+
+    /**
+     * Whether Stripe could bill the next renewal and the buyer would get what they pay for.
+     */
+    protected static function renewable(Subscription $subscription): bool
+    {
+        $extension = $subscription->extension;
+
+        return $extension !== null && static::sold($extension) && (bool) $extension->organization?->canReceivePayments();
     }
 
     /**

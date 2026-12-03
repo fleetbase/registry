@@ -145,15 +145,26 @@ function Handoff({ organization, checkout: initial }) {
     );
 }
 
+/** The buyer can undo a cancellation they made themselves (here, in a console or in Stripe's portal), not one made for them. */
+function resumable(subscription) {
+    return !subscription.cancel_reason || subscription.cancel_reason === 'buyer';
+}
+
 /** What happens next to a subscription, in one line. */
 export function subscriptionNext(subscription) {
     const end = shortDate(subscription.current_period_end);
     if (subscriptionEnded(subscription)) {
-        const why = { refunded: ', refunded', disputed: ', payment disputed', unbillable: ', its publisher could not take payments' }[subscription.cancel_reason] ?? '';
+        const why =
+            { refunded: ', refunded', disputed: ', payment disputed', unbillable: ', its publisher could not take payments', staff: ', by Fleetbase' }[subscription.cancel_reason] ?? '';
         return `Ended ${shortDate(subscription.ended_at ?? subscription.canceled_at)}${why}`;
     }
     if (subscription.cancel_at_period_end) {
-        return subscription.cancel_reason === 'publisher_payouts' ? `Ends ${end}: its publisher cannot take payments right now` : `Ends ${end}, not renewing`;
+        const why = {
+            publisher_payouts: ': its publisher cannot take payments right now',
+            listing: ': the extension is no longer sold',
+            staff: ': cancelled by Fleetbase',
+        }[subscription.cancel_reason];
+        return `Ends ${end}${why ?? ', not renewing'}`;
     }
     if (subscription.status === 'past_due') {
         return 'Stripe is retrying the card. Update it to keep access.';
@@ -253,7 +264,7 @@ function Subscriptions({ organization, subscriptions: initial }) {
                                             {ended ? (
                                                 subscription.extension && <Link href={`/extensions/${subscription.extension.slug}`}>Subscribe again</Link>
                                             ) : subscription.cancel_at_period_end ? (
-                                                subscription.cancel_reason !== 'publisher_payouts' && (
+                                                resumable(subscription) && (
                                                     <button type="button" className="btn btn-sm" onClick={() => change(subscription, 'resume')} disabled={busy === subscription.id}>
                                                         Resume
                                                     </button>

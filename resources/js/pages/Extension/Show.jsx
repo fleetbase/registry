@@ -16,7 +16,7 @@ import { HOSTINGS } from '../../lib/statuses';
  * adapts to free or paid and cloud or self-hosted, with a compatibility check against any console
  * version (a partial reload of `compatibility`).
  */
-export default function ExtensionShow({ extension, releases, compatibility }) {
+export default function ExtensionShow({ extension, releases, compatibility, subscribed = [] }) {
     const { registry, auth, commerce } = usePage().props;
     const selfHosted = extension.hosting === 'self_hosted';
     const paid = isPaid(extension.price);
@@ -287,7 +287,9 @@ export default function ExtensionShow({ extension, releases, compatibility }) {
                                     </div>
                                     {extension.price?.on_sale && <StatusChip tone="you">On sale</StatusChip>}
                                 </div>
-                                {paid && !owns && commerce?.enabled && (!subscription || commerce.subscriptions) && <BuyPanel extension={extension} account={auth?.account} />}
+                                {paid && !owns && commerce?.enabled && (!subscription || commerce.subscriptions) && (
+                                    <BuyPanel extension={extension} account={auth?.account} subscribed={subscribed} />
+                                )}
                                 {subscription && !owns && !(commerce?.enabled && commerce.subscriptions) && (
                                     <Note tone="info" data-subscribe-soon>
                                         <span className="small">Subscribing is not open on this registry yet.</span>
@@ -633,7 +635,7 @@ const BUYING_ROLES = ['owner', 'admin', 'billing'];
  * members), and for a subscription its plan, then go to Stripe's hosted checkout. Stripe returns
  * to the organization's billing page.
  */
-export function BuyPanel({ extension, account }) {
+export function BuyPanel({ extension, account, subscribed = [] }) {
     const price = extension.price;
     const subscription = isSubscription(price);
     const plans = subscription ? (price.plans?.length ? price.plans : [{ amount: price.amount, interval: price.interval }]) : [];
@@ -669,6 +671,10 @@ export function BuyPanel({ extension, account }) {
         }
     }
 
+    // The chosen organization already subscribes: its billing page manages it.
+    const current = organizations.find((item) => item.slug === organization);
+    const manages = subscription && subscribed.includes(organization);
+
     const action = !subscription
         ? `Buy for ${money(price.effective_amount ?? price.amount, price.currency)}`
         : trialDays > 0
@@ -677,7 +683,7 @@ export function BuyPanel({ extension, account }) {
 
     return (
         <div className="col" style={{ gap: 8 }} data-buy={subscription ? 'subscription' : 'one_time'}>
-            {plans.length > 1 && (
+            {plans.length > 1 && !manages && (
                 <Segmented
                     label="Billing period"
                     role="radio"
@@ -699,15 +705,26 @@ export function BuyPanel({ extension, account }) {
                     </select>
                 </label>
             )}
-            <button type="button" className="btn btn-primary w-full" onClick={buy} disabled={busy || !organization} aria-busy={busy || undefined}>
-                {busy ? 'Opening Stripe…' : action}
-            </button>
+            {manages ? (
+                <>
+                    <span className="small" data-subscribed>
+                        <Icon name="check" size={14} /> {current?.name ?? 'Your organization'} subscribes to this extension.
+                    </span>
+                    <Link href={`/account/billing/${organization}`} className="btn w-full">
+                        Manage subscription
+                    </Link>
+                </>
+            ) : (
+                <button type="button" className="btn btn-primary w-full" onClick={buy} disabled={busy || !organization} aria-busy={busy || undefined}>
+                    {busy ? 'Opening Stripe…' : action}
+                </button>
+            )}
             {error && (
                 <span className="xs" role="alert" style={{ color: 'var(--fail)' }}>
                     {error}
                 </span>
             )}
-            <span className="xs muted" data-buy-terms>
+            <span className="xs muted" data-buy-terms hidden={manages}>
                 {subscription
                     ? `${trialDays > 0 ? `Free for ${trialDays} days, then ${planLabel(plan, price.currency)}` : `Renews every ${plan.interval}`} until you cancel. Tax is added at checkout where it applies. Paid securely with Stripe.`
                     : 'Tax is added at checkout where it applies. Paid securely with Stripe.'}

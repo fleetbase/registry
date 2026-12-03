@@ -112,6 +112,45 @@ class Subscription extends Model
             ->get();
     }
 
+    /**
+     * What the subscription bills per month: a yearly plan counts a twelfth.
+     */
+    public function monthlyAmount(): int
+    {
+        return $this->interval === 'year' ? (int) round($this->amount / 12) : (int) $this->amount;
+    }
+
+    /**
+     * Live subscriptions counted per group and currency, for the finance and payout figures:
+     * `subscribers` (all live), `trialing`, `past_due`, `ending` (set to cancel at period end),
+     * and `mrr`/`fee_mrr`, the monthly recurring amount and Fleetbase's fee on it, before tax,
+     * from the ones being billed (`active`, `past_due`).
+     *
+     * @param  callable(self): string  $group
+     * @return array<string, array<string, array<string, int|string>>> group => currency => figures
+     */
+    public static function figures(Builder $query, callable $group): array
+    {
+        $figures = [];
+
+        $query->live()->lazyById(500)->each(function (self $subscription) use (&$figures, $group) {
+            $row = &$figures[$group($subscription)][$subscription->currency];
+            $row ??= ['currency' => $subscription->currency, 'subscribers' => 0, 'trialing' => 0, 'past_due' => 0, 'ending' => 0, 'mrr' => 0, 'fee_mrr' => 0];
+
+            $row['subscribers']++;
+            $row['trialing'] += $subscription->status === 'trialing' ? 1 : 0;
+            $row['past_due'] += $subscription->status === 'past_due' ? 1 : 0;
+            $row['ending'] += $subscription->cancel_at_period_end ? 1 : 0;
+            if ($subscription->status !== 'trialing') {
+                $monthly = $subscription->monthlyAmount();
+                $row['mrr'] += $monthly;
+                $row['fee_mrr'] += (int) round($monthly * (int) $subscription->fee_rate_bps / 10000);
+            }
+        });
+
+        return $figures;
+    }
+
     public function scopeLive(Builder $query): Builder
     {
         return $query->whereIn('status', self::LIVE);
