@@ -1,10 +1,18 @@
 # Private extensions
 
 A listing is `public` (the catalog) or `private` (`extensions.visibility`). A private listing
-is meant for specific client organizations: it never appears in the catalog, search, publisher
-pages, category counts, the website, Composer `packages.json` or npm metadata for anyone
-without access, and every route answers **404** for it (never 401 or 403), so its name does not
-leak. Paid or free, the gate applies.
+is meant for specific client organizations and is not for discovery: it never appears in the
+catalog list, search, publisher pages, category counts or the website's Discover, for anyone,
+its owner and granted organizations included. Those with access reach it by its slug or id
+(the listing page, `GET /v1/catalog/extensions/{slug}`, the console's
+`/extensions/extension/{slug}`), in Studio, and in what they have installed. For anyone without
+access it is also absent from Composer `packages.json` and npm metadata, and every route
+answers **404** for it (never 401 or 403), so its name does not leak. Paid or free, the gate
+applies.
+
+`GET /v1/catalog/extensions?private=1` adds the private listings the caller may see to the
+list. It is how an instance resolves what it has installed or been granted; it is not what a
+Discover page asks for.
 
 **Who has access** (`App\Services\ExtensionAccess`): the owning organization, and any
 organization holding an active `grant` or `paid` licence for it that covers the caller.
@@ -20,7 +28,8 @@ do not. A grant can have seats (`max_activations`) and an expiry. Revoking one r
 request (nothing is cached against it) and releases its seats. On a public paid listing a grant
 is a complimentary licence.
 
-**Caching.** Catalog responses for a caller with private access are cached server-side under a
+**Caching.** Catalog responses that can hold a private listing (one by slug, its releases, a
+list asked with `private=1`) are, for a caller with private access, cached server-side under a
 key that names exactly the private listings it may see (`CatalogCache::key`), so a revoked grant
 changes the key on the next request, and are sent `Cache-Control: private, no-cache`. Package
 metadata and archives of private listings are always private. Every catalog and package
@@ -28,8 +37,9 @@ metadata response carries `Vary: Authorization`; a CDN in front of `/v1/catalog`
 `/composer` must forward `Authorization` (or bypass its cache when the header is present),
 otherwise instances never see their private listings through it.
 
-**Instances.** Granted organizations see private listings in their console's Explore: the
-bridge sends its instance token on catalog calls. `POST /v1/instances/me/installs` claims a
+**Instances.** A console's Discover does not show private listings. A granted organization
+opens one by its link, and it then shows under Installed: the bridge sends its instance token
+on catalog calls. `POST /v1/instances/me/installs` claims a
 seat on the grant; `GET /v1/instances/me/updates` reports `access: false` and no `latest` for a
 private listing whose grant was revoked. Checkout of a private listing is refused (404) to an
 organization without access.

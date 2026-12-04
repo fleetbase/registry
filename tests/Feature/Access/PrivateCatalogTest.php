@@ -11,9 +11,10 @@ use App\Models\Release;
 use App\Models\Token;
 
 /*
- * Private extensions in the catalog API, the website and the instance API: invisible (404,
- * absent from lists, search and counts) to callers without access, visible to the owner and to
- * granted organizations, never cached publicly.
+ * Private extensions in the catalog API, the website and the instance API: never in lists,
+ * search, publisher pages or counts (not for discovery, whoever asks), 404 to callers without
+ * access, reached by slug or with `private=1` by the owner and granted organizations, never
+ * cached publicly.
  */
 
 function catalogSlugs($response): array
@@ -54,22 +55,41 @@ it('leaves private extensions out for instances and tokens without access', func
     $this->getJson('/v1/catalog/extensions/client-secret', personalHeaders($account, [Token::SCOPE_READ]))->assertNotFound();
 });
 
-it('shows a private extension to an instance of a granted organization, privately', function () {
+it('keeps a private extension out of discovery for a granted organization, and opens it by slug', function () {
     [$client, $instance] = clientOrganization();
     accessGrant($this->private, $client);
     $headers = instanceHeaders($instance);
 
+    // Not in the list, search, the publisher page or the counts: the same answer anyone gets.
     $list = $this->getJson('/v1/catalog/extensions', $headers)->assertOk();
-    expect(catalogSlugs($list))->toBe(['client-secret', 'open-ext']);
-    expect(collect($list->json('data'))->firstWhere('slug', 'client-secret')['visibility'])->toBe('private');
-    $list->assertHeader('Cache-Control', 'no-cache, private');
+    expect(catalogSlugs($list))->toBe(['open-ext']);
+    expect($list->headers->get('Cache-Control'))->toContain('public');
     expect($list->headers->get('Vary'))->toContain('Authorization');
+    expect(catalogSlugs($this->getJson('/v1/catalog/extensions?q=Secret', $headers)))->toBe([]);
+    expect($this->getJson('/v1/catalog/publishers/'.$this->private->organization->slug, $headers)->assertOk()->json('extensions'))->toBe([]);
+    expect(collect($this->getJson('/v1/catalog/categories', $headers)->json())->firstWhere('slug', 'ops')['extensions_count'])->toBe(1);
 
+    // By slug, and in a list that asks for it (how an instance resolves what it has installed).
     $this->getJson('/v1/catalog/extensions/client-secret', $headers)->assertOk()->assertJsonPath('slug', 'client-secret')
         ->assertHeader('Cache-Control', 'no-cache, private');
     $this->getJson('/v1/catalog/extensions/client-secret/releases', $headers)->assertOk()->assertJsonPath('latest', '1.0.0');
-    expect(collect($this->getJson('/v1/catalog/extensions?q=Secret', $headers)->json('data'))->pluck('slug')->all())->toContain('client-secret');
-    expect(collect($this->getJson('/v1/catalog/categories', $headers)->json())->firstWhere('slug', 'ops')['extensions_count'])->toBe(2);
+
+    $all = $this->getJson('/v1/catalog/extensions?private=1', $headers)->assertOk();
+    expect(catalogSlugs($all))->toBe(['client-secret', 'open-ext']);
+    expect(collect($all->json('data'))->firstWhere('slug', 'client-secret')['visibility'])->toBe('private');
+    $all->assertHeader('Cache-Control', 'no-cache, private');
+});
+
+it('keeps a private extension out of discovery for its owner too', function () {
+    $instance = Instance::factory()->create(['organization_uuid' => $this->private->organization_uuid]);
+    $headers = instanceHeaders($instance);
+
+    expect(catalogSlugs($this->getJson('/v1/catalog/extensions', $headers)))->toBe(['open-ext']);
+    expect(catalogSlugs($this->getJson('/v1/catalog/extensions?private=1', $headers)))->toBe(['client-secret', 'open-ext']);
+    $this->getJson('/v1/catalog/extensions/client-secret', $headers)->assertOk();
+
+    // asking for private listings shows a caller without access nothing more
+    expect(catalogSlugs($this->getJson('/v1/catalog/extensions?private=1')))->toBe(['open-ext']);
 });
 
 it('shows a private extension to its owner through a read token', function () {
@@ -95,15 +115,15 @@ it('keeps the anonymous public cache free of private data, and keys private entr
     $grant = accessGrant($this->private, $client);
 
     // warm the cache as the granted instance first, then as anonymous
-    expect(catalogSlugs($this->getJson('/v1/catalog/extensions', instanceHeaders($instance))))->toBe(['client-secret', 'open-ext']);
-    $anonymous = $this->getJson('/v1/catalog/extensions');
+    expect(catalogSlugs($this->getJson('/v1/catalog/extensions?private=1', instanceHeaders($instance))))->toBe(['client-secret', 'open-ext']);
+    $anonymous = $this->getJson('/v1/catalog/extensions?private=1');
     expect(catalogSlugs($anonymous))->toBe(['open-ext']);
     expect($anonymous->headers->get('Cache-Control'))->toContain('public');
     expect($anonymous->headers->get('Vary'))->toContain('Authorization');
 
     // revoking changes the access set, and so the cache key: no flush needed
     $grant->forceFill(['status' => Licence::STATUS_REVOKED])->save();
-    expect(catalogSlugs($this->getJson('/v1/catalog/extensions', instanceHeaders($instance))))->toBe(['open-ext']);
+    expect(catalogSlugs($this->getJson('/v1/catalog/extensions?private=1', instanceHeaders($instance))))->toBe(['open-ext']);
     $this->getJson('/v1/catalog/extensions/client-secret', instanceHeaders($instance))->assertNotFound();
 });
 
@@ -120,10 +140,17 @@ it('renders the website extension page only for members who may see it', functio
     expect($page->headers->get('Cache-Control'))->toContain('private')->not->toContain('public');
 });
 
-it('leaves private extensions off the website discover page', function () {
+it('leaves private extensions off the website discover page, for its owner too', function () {
     $page = $this->get('/')->assertOk();
 
     expect($page->getContent())->not->toContain('client-secret')->toContain('open-ext');
+
+    $owner = Account::factory()->create();
+    $owner->organizations()->attach($this->private->organization_uuid, ['role' => Membership::ROLE_OWNER]);
+    actingOnWebsite($owner);
+
+    expect($this->get('/')->assertOk()->getContent())->not->toContain('client-secret')->toContain('open-ext');
+    $this->get('/extensions/client-secret')->assertOk();
 });
 
 it('refuses install reports, checkout and updates for private extensions without access', function () {

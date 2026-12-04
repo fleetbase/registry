@@ -191,8 +191,9 @@ class Extension extends Model
     }
 
     /**
-     * Listings anyone may see: the catalog, search, publisher pages, category counts. Private
-     * listings join through `App\Services\ExtensionAccess::visible()` for callers with access.
+     * Listings for discovery: the catalog list, search, publisher pages, category counts.
+     * A private listing is reached by slug, or in a list that asks for it, through
+     * `App\Services\ExtensionAccess::visible()` for callers with access.
      */
     public function scopePubliclyVisible(Builder $query): Builder
     {

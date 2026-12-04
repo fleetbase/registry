@@ -71,11 +71,11 @@ No auth. Responses are cached for 60 seconds.
 
 | Method and path | Returns |
 | --- | --- |
-| `GET /v1/catalog/extensions?q=&category=&pricing=&hosting=&featured=&console=&compatible=&sort=&page=&limit=` | Paged listings with publisher, category, latest release, install count, compat (`console`, `api`, and `extensions`: other extensions the release needs, package name => range), price, package names, `featured_at` / `is_featured`. `featured=1` keeps staff-featured listings; `sort` is `featured` (featured first, most recently featured on top), `popular` (default), `newest`, `updated`, `name` or `price`. `console=<version>` adds `compatibility: {console, compatible, newest_compatible}` to each item (does the latest release work, and the newest published release that does); with `compatible=1` only listings that have such a release |
+| `GET /v1/catalog/extensions?q=&category=&pricing=&hosting=&featured=&console=&compatible=&private=&sort=&page=&limit=` | Paged public listings (`private=1` adds the private listings the caller may see, see [private extensions](private-extensions.md)) with publisher, category, latest release, install count, compat (`console`, `api`, and `extensions`: other extensions the release needs, package name => range), price, package names, `featured_at` / `is_featured`. `featured=1` keeps staff-featured listings; `sort` is `featured` (featured first, most recently featured on top), `popular` (default), `newest`, `updated`, `name` or `price`. `console=<version>` adds `compatibility: {console, compatible, newest_compatible}` to each item (does the latest release work, and the newest published release that does); with `compatible=1` only listings that have such a release |
 | `GET /v1/catalog/extensions/{slug}` | Full listing, screenshots, publisher, versions summary, and `requires_extensions: [{package, range, name, slug}]` from the latest release's `compat.extensions` (`name` and `slug` when the catalog lists that package, else null) |
 | `GET /v1/catalog/extensions/{slug}/releases?channel=` | Published (and yanked) releases: versions, channels, dates, sizes, notes, compat |
-| `GET /v1/catalog/publishers/{slug}` | Publisher profile and their published extensions |
-| `GET /v1/catalog/categories` | Categories with published extension counts |
+| `GET /v1/catalog/publishers/{slug}` | Publisher profile and their published public extensions |
+| `GET /v1/catalog/categories` | Categories with published public extension counts |
 
 Catalog releases (`latest_release`, each `versions` entry, `/releases`) and the instance
 `updates` releases carry `dist`: `null`, or `{url, size, sha256, integrity, built_against}`
