@@ -26,8 +26,13 @@ final class Viewer
         return new self;
     }
 
+    /**
+     * An instance sees what its organization may see. The cloud platform instance acting for a
+     * company sees what that company's organization may see, not what its own does: the
+     * platform's organization owns private listings its companies have no part in.
+     */
     public static function forInstance(Instance $instance): self
     {
-        return new self([$instance->organization_uuid], $instance);
+        return new self([$instance->licensingOrganizationUuid()], $instance);
     }
 }
