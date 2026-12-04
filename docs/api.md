@@ -22,6 +22,7 @@ validation failures add a `fields` map. Resources are returned unwrapped; paged 
 | `PATCH /v1/account` | name, username, timezone |
 | `POST /v1/account/password` | current_password, password, password_confirmation. Also ends the account's other website sessions |
 | `DELETE /v1/account/github` | Disconnects GitHub; returns the account. 422 when GitHub is not connected, or (`code: password_required`) when the account has no password to sign in with |
+| `DELETE /v1/account/fleetbase` | Disconnects Fleetbase; returns the account (`fleetbase_connected`). 422 when Fleetbase is not connected, or (`code: password_required`) when the account has no password to sign in with |
 | `GET /v1/account/tokens` | The caller's tokens, masked (`flbp_…a1b2`) |
 | `POST /v1/account/tokens` | name, scopes (`read`, `publish`, `install`, `instance:register`, `review`, `*`), expires_in_days (max 365), optional organization. Plaintext returned once |
 | `DELETE /v1/account/tokens/{id}` | Revoke |
@@ -58,6 +59,47 @@ verified, no password), then signs the website in like `POST /v1/auth/session`. 
 already, the callback connects GitHub to the current account instead (refused when another
 account has that GitHub user). Suspended accounts, a cancelled or expired GitHub round trip and
 a GitHub user without a verified email go back to `/sign-in` with a message.
+
+**Sign in with Fleetbase.** The registry is an OpenID Connect client of one Fleetbase API. Set
+`FLEETBASE_OAUTH_ISSUER` (that API's base URL, for example `https://api.fleetbase.io`, with no
+path), `FLEETBASE_OAUTH_CLIENT_ID` and `FLEETBASE_OAUTH_CLIENT_SECRET`; the website shows
+"Continue with Fleetbase" only then (`auth.providers.fleetbase`). Create the OAuth app on that
+Fleetbase, with the registry's callback as its only redirect URI and the identity scopes only:
+
+```bash
+php artisan oauth-server:client create \
+  --name="Fleetbase Extensions" \
+  --redirect=https://registry.example.com/auth/fleetbase/callback \
+  --scope=openid --scope=profile --scope=email \
+  --official
+```
+
+or in the Fleetbase console under Admin, Auth Config, OAuth Apps. The callback is
+`FLEETBASE_OAUTH_REDIRECT_URI`, by default `{APP_URL}/auth/fleetbase/callback`, and must equal
+the app's redirect URI exactly. Fleetbase must sign with a stable key (`OAUTH_SERVER_PRIVATE_KEY`
+and `OAUTH_SERVER_PUBLIC_KEY` in its environment) so every API container publishes the same one.
+
+`GET /auth/fleetbase` reads `{issuer}/.well-known/openid-configuration` (cached for an hour; it
+must name the issuer and keep its endpoints under it) and sends the browser to Fleetbase with
+`openid profile email`, PKCE (S256), `state` and a `nonce`. The callback checks `state` and the
+`iss` Fleetbase returns, exchanges the code, and verifies the ID token: RS256 against the
+issuer's keys (refetched once for an unknown key id), `iss`, `aud`, expiry and the nonce. No
+Fleetbase token is stored and none is revoked, so the Fleetbase grant stays and later sign-ins
+skip Fleetbase's consent screen.
+
+The ID token's `sub` (the Fleetbase user's public id) is the link, kept in
+`accounts.fleetbase_sub`, one account per Fleetbase user. The callback signs in the account with
+that `sub`, else the account whose email is the Fleetbase user's verified email (and links it),
+else creates an account (personal organization, a username from the email, email verified, no
+password), then signs the website in like `POST /v1/auth/session`. Accounts imported from
+Fleetbase users already carry their `sub`, so they sign in without their old password as long as
+the issuer is the Fleetbase they were imported from. `FLEETBASE_OAUTH_LINK_BY_EMAIL=false` turns
+the email match off: an existing account then signs in with its password and connects Fleetbase
+from its profile. Signed in already, the callback connects Fleetbase to the current account
+instead (refused when another account has that Fleetbase user). Suspended and deleted accounts,
+a cancelled or expired round trip, a sign-in that cannot be verified and a Fleetbase user
+without a verified email go back to `/sign-in` with a message. Both routes share the `sso` rate
+limit (20 a minute per IP).
 
 Tokens are `flbp_` + 40 random characters, stored as SHA-256, expiring, scoped and revocable.
 Send them as `Authorization: Bearer flbp_…`. Passwords are bcrypt hashes checked with

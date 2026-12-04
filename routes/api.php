@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Account\AccountController;
+use App\Http\Controllers\Account\FleetbaseController as AccountFleetbaseController;
 use App\Http\Controllers\Account\GithubController as AccountGithubController;
 use App\Http\Controllers\Account\InstanceCodeController;
 use App\Http\Controllers\Account\TokenController;
@@ -107,6 +108,7 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
         Route::patch('account', [AccountController::class, 'update'])->name('account.update');
         Route::post('account/password', [AccountController::class, 'password'])->name('account.password');
         Route::delete('account/github', [AccountGithubController::class, 'destroy'])->name('account.github.destroy');
+        Route::delete('account/fleetbase', [AccountFleetbaseController::class, 'destroy'])->name('account.fleetbase.destroy');
         Route::get('account/tokens', [TokenController::class, 'index'])->name('account.tokens.index');
         Route::post('account/tokens', [TokenController::class, 'store'])->name('account.tokens.store');
         Route::delete('account/tokens/{token}', [TokenController::class, 'destroy'])->name('account.tokens.destroy');

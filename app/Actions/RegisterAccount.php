@@ -19,7 +19,8 @@ use Illuminate\Support\Str;
  * Input: name, email, password and optional username and organization_name (POST
  * /v1/auth/register). Sign in with GitHub also passes `email_verified` (the account starts
  * active and no code is sent), no password, `generate_username` false (no username unless one
- * is given; the organization slug then comes from `slug`), and `avatar_url`.
+ * is given; the organization slug then comes from `slug`), and `avatar_url`. Sign in with
+ * Fleetbase passes `email_verified` and no password; the username comes from the email.
  */
 class RegisterAccount
 {
