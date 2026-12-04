@@ -1,18 +1,6 @@
 <?php
 
-use App\Models\Membership;
-use App\Models\Organization;
 use App\Models\Price;
-use App\Models\Token;
-
-function connectedPublisher(): array
-{
-    [$account, $organization, $listing] = publisher(Membership::ROLE_PUBLISHER);
-    $organization->forceFill(['stripe_connect_id' => 'acct_1QfLmTPublisher01', 'payout_status' => Organization::PAYOUT_PENDING])->save();
-    actingAsAccount($account, [Token::SCOPE_PUBLISH]);
-
-    return [$account, $organization, $listing, '/v1/publisher/extensions/'.$listing->slug.'/price'];
-}
 
 it('mirrors a new paid price to a Stripe product and price', function () {
     [, , $listing, $path] = connectedPublisher();

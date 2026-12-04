@@ -7,6 +7,7 @@ use App\Http\Controllers\Auth\GithubSignInController;
 use App\Http\Resources\AccountResource;
 use App\Models\Account;
 use App\Models\FacilitatorFee;
+use App\Models\Price;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Inertia\Middleware;
@@ -48,7 +49,7 @@ class HandleInertiaRequests extends Middleware
                 'url' => rtrim((string) (config('registry.public_url') ?: $request->getSchemeAndHttpHost()), '/'),
             ],
             // Fleetbase's facilitator fee now (the Studio price editor shows the publisher's share).
-            'commerce' => fn () => ['fee_bps' => FacilitatorFee::rateAt(now()), 'enabled' => Stripe::configured()],
+            'commerce' => fn () => ['fee_bps' => FacilitatorFee::rateAt(now()), 'enabled' => Stripe::configured(), 'subscriptions' => Price::subscriptionsEnabled()],
             'console' => $this->consoleVersion($request),
             'flash' => fn () => $request->session()->get('flash'),
         ];

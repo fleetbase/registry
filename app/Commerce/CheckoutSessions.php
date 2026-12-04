@@ -128,6 +128,11 @@ class CheckoutSessions
             throw new UnprocessableEntityHttpException("{$extension->name} is free: install it without buying.");
         }
 
+        // Subscription checkout is not built yet: a listing priced as a subscription cannot be sold.
+        if ($extension->price->model === Price::MODEL_SUBSCRIPTION) {
+            throw new UnprocessableEntityHttpException("{$extension->name} is sold as a subscription, which this registry cannot sell yet.");
+        }
+
         if ($instance && $extension->hosting !== Extension::HOSTING_BOTH && $extension->hosting !== $instance->hostingKind()) {
             throw new UnprocessableEntityHttpException("This extension is only available for {$extension->hosting} instances.");
         }

@@ -8,8 +8,11 @@ use App\Models\Price;
 /**
  * Mirrors a listing's price to Stripe on the platform account: one product per listing, the
  * regular price, and the sale price as a second price (`on_sale` chooses which one Checkout
- * charges). Stripe prices cannot change amount or currency, so a change creates a new price and
- * archives the old one. Call before saving: it reads which attributes changed and sets the ids.
+ * charges). A subscription's plans are recurring prices: the first plan is the regular price and
+ * a yearly plan beside a monthly one is a second price. Stripe prices cannot change amount,
+ * currency or billing period, so a change creates a new price and archives the old one; running
+ * subscriptions keep billing on the archived price. Call before saving: it reads which
+ * attributes changed and sets the ids.
  */
 class PriceCatalog
 {
@@ -20,22 +23,36 @@ class PriceCatalog
         if ($price->isFree()) {
             $this->archive($price->stripe_price_id);
             $this->archive($price->stripe_sale_price_id);
-            $price->forceFill(['stripe_price_id' => null, 'stripe_sale_price_id' => null]);
+            $this->archive($price->stripe_yearly_price_id);
+            $price->forceFill(['stripe_price_id' => null, 'stripe_sale_price_id' => null, 'stripe_yearly_price_id' => null]);
 
             return $price;
         }
 
         $product = $this->product($price, $extension);
-        $currencyChanged = ! $price->exists || $price->isDirty('currency');
+        // A one-time price and a recurring one, or two billing periods, are different Stripe prices.
+        $replaced = ! $price->exists || $price->isDirty('currency') || $price->isDirty('model') || $price->isDirty('interval');
+        $plans = $price->plans();
 
-        if (! $price->stripe_price_id || $currencyChanged || $price->isDirty('amount')) {
-            $created = $stripe->prices->create($this->priceParams($price, $extension, $product, (int) $price->amount, 'regular'));
+        if (! $price->stripe_price_id || $replaced || $price->isDirty('amount')) {
+            $created = $stripe->prices->create($this->priceParams($price, $extension, $product, (int) $price->amount, 'regular', $plans[0]['interval'] ?? null));
             $this->archive($price->stripe_price_id);
             $price->forceFill(['stripe_price_id' => $created->id]);
         }
 
+        if (isset($plans[1])) {
+            if (! $price->stripe_yearly_price_id || $replaced || $price->isDirty('yearly_amount')) {
+                $created = $stripe->prices->create($this->priceParams($price, $extension, $product, $plans[1]['amount'], 'yearly', $plans[1]['interval']));
+                $this->archive($price->stripe_yearly_price_id);
+                $price->forceFill(['stripe_yearly_price_id' => $created->id]);
+            }
+        } elseif ($price->stripe_yearly_price_id) {
+            $this->archive($price->stripe_yearly_price_id);
+            $price->forceFill(['stripe_yearly_price_id' => null]);
+        }
+
         if ($price->hasSaleAmount()) {
-            if (! $price->stripe_sale_price_id || $currencyChanged || $price->isDirty('sale_amount')) {
+            if (! $price->stripe_sale_price_id || $replaced || $price->isDirty('sale_amount')) {
                 $created = $stripe->prices->create($this->priceParams($price, $extension, $product, (int) $price->sale_amount, 'sale'));
                 $this->archive($price->stripe_sale_price_id);
                 $price->forceFill(['stripe_sale_price_id' => $created->id]);
@@ -73,7 +90,10 @@ class PriceCatalog
         return $product->id;
     }
 
-    protected function priceParams(Price $price, Extension $extension, string $product, int $amount, string $kind): array
+    /**
+     * `$interval` (month or year) makes it a recurring price billed once per interval.
+     */
+    protected function priceParams(Price $price, Extension $extension, string $product, int $amount, string $kind, ?string $interval = null): array
     {
         return [
             'product' => $product,
@@ -81,7 +101,7 @@ class PriceCatalog
             'currency' => strtolower($price->currency),
             'tax_behavior' => config('registry.commerce.tax.behavior', 'exclusive'),
             'metadata' => ['extension' => $extension->public_id, 'kind' => $kind],
-        ];
+        ] + ($interval ? ['recurring' => ['interval' => $interval, 'interval_count' => 1]] : []);
     }
 
     protected function archive(?string $id): void

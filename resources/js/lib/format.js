@@ -60,16 +60,42 @@ export function money(amount, currency = 'USD') {
     }
 }
 
-/** The price as cards show it: `Free`, `$149`, the sale price when on sale. */
+const PERIOD = { month: 'mo', year: 'yr' };
+
+/** A plan's price with its billing period: `$19/mo`, `$190/yr`. */
+export function planLabel(plan, currency = 'USD') {
+    return `${money(plan.amount, currency)}/${PERIOD[plan.interval] ?? plan.interval}`;
+}
+
+/** The price as cards show it: `Free`, `$149`, the sale price when on sale, `$19/mo` for a subscription. */
 export function priceLabel(price) {
     if (!price || price.model === 'free' || !price.amount) {
         return 'Free';
+    }
+    if (isSubscription(price)) {
+        return planLabel({ amount: price.amount, interval: price.interval }, price.currency);
     }
     return money(price.effective_amount ?? price.amount, price.currency);
 }
 
 export function isPaid(price) {
     return Boolean(price && price.model !== 'free' && price.amount);
+}
+
+export function isSubscription(price) {
+    return Boolean(price && price.model === 'subscription' && price.amount);
+}
+
+/** The price with how it is charged: `Free`, `$149 one-time`, `$19/mo or $190/yr subscription`. */
+export function priceTerms(price) {
+    if (!isPaid(price)) {
+        return 'Free';
+    }
+    if (isSubscription(price)) {
+        const plans = price.plans?.length ? price.plans : [{ amount: price.amount, interval: price.interval }];
+        return `${plans.map((plan) => planLabel(plan, price.currency)).join(' or ')} subscription`;
+    }
+    return `${priceLabel(price)} one-time`;
 }
 
 export function bytes(value) {
