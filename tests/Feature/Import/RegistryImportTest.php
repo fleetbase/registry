@@ -232,6 +232,30 @@ it('maps the cloud tables onto the service data model', function () {
     $this->getJson('/v1/catalog/extensions?q=Fleet')->assertOk()->assertJsonPath('data.0.installs_count', 2);
 });
 
+it('keeps what the old console recorded about subscriptions it charged once', function () {
+    // The fixture has no subscription rows: mark its paid listing and its first purchase as the old console did.
+    $dump = str_replace(
+        ["'Fleet Insights','Analytics for your fleet',0,1,4900,3900,0,0,'usd'", "'cs_test_1','pi_test_1',0,4900,NULL,NULL,NULL"],
+        ["'Fleet Insights','Analytics for your fleet',0,1,4900,3900,0,1,'usd'", "'cs_test_1','pi_test_1',1,4900,'monthly','flat_rate',NULL"],
+        file_get_contents(FIXTURE_DUMP),
+    );
+    $path = tempnam(sys_get_temp_dir(), 'import-dump-').'.sql';
+    file_put_contents($path, $dump);
+
+    $report = runImport(['--from' => $path]);
+    unlink($path);
+
+    expect(anomalyItems($report, 'subscription'))->toBe([
+        ['table' => 'registry_extensions', 'uuid' => 'e0000000-0000-4000-8000-000000000001', 'name' => 'Fleet Insights', 'price' => 4900, 'currency' => 'USD'],
+        ['table' => 'registry_extension_purchases', 'uuid' => '50000000-0000-4000-8000-000000000001', 'extension' => 'fleet-insights', 'buyer' => Organization::where('source_uuid', 'c0000000-0000-4000-8000-000000000002')->value('slug'), 'price' => 4900, 'billing_period' => 'monthly', 'model' => 'flat_rate'],
+    ]);
+
+    // Imported as before: a one-time price, and a licence that never expires.
+    $listing = Extension::where('slug', 'fleet-insights')->sole();
+    expect($listing->price->model)->toBe(Price::MODEL_ONE_TIME)
+        ->and(Licence::where('extension_uuid', $listing->uuid)->where('kind', Licence::KIND_PAID)->whereNotNull('expires_at')->count())->toBe(0);
+});
+
 it('lists every anomaly class the plan asks for', function () {
     $report = runImport(['--dry-run' => true]);
 
