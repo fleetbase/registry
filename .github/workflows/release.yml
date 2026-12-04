@@ -1,17 +1,30 @@
 name: Release Tag
 
-# Tags a release when a release branch is merged to main, and pushes the tag. Delegates
-# to the reusable workflow in fleetbase/fleetbase. Requires org secret _GITHUB_AUTH_TOKEN
-# (inherited); no-ops with a warning until it is set.
+# Tags a release when a release branch is merged to main, pushes the tag, then deploys the
+# release: to qa first and, once that deploy has succeeded, to production.
 #
-# It pushes the tag and nothing else: create-release.yml publishes the GitHub Release
-# from `push: tags: v*`. Nothing deploys from a tag; a deploy is a push to deploy/<stack>
-# (cd.yml).
+# The tag: delegated to the reusable workflow in fleetbase/fleetbase. It pushes the tag and
+# nothing else: create-release.yml publishes the GitHub Release from `push: tags: v*`.
+#
+# The deploy: a deploy is still a push to deploy/<stack> (cd.yml builds the image and rolls
+# the services). The `deploy_qa` and `deploy_production` jobs below make those two pushes for
+# a release, so merging a release branch is the whole release. They fast-forward the deploy
+# branch to the commit that was tagged and never force: a deploy branch holding a commit that
+# main does not have (a hotfix pushed straight to it) stops the job, to be sorted out by hand.
+# Production is pushed only after cd.yml has finished successfully on deploy/qa for the same
+# commit, so an image that does not build or a service that does not come up stops there.
+# Pushing to deploy/<stack> by hand works as before, for anything that is not a release.
+#
+# Requires org secret _GITHUB_AUTH_TOKEN (inherited). A push made with the default
+# GITHUB_TOKEN does not trigger other workflows: the tag would publish nothing and the deploy
+# branch would move without cd.yml running. So without the secret every job here no-ops with
+# a warning instead of falling back.
 #
 # The version is never retyped: it comes from the branch name, and the tag is refused
 # unless composer.json and RELEASE.md already agree with it. composer.json is the only
 # place this repository writes its version; the service reads it from there
-# (App\Support\ReleaseVersion), so GET /v1 reports the release that is deployed.
+# (App\Support\ReleaseVersion), so GET /v1 reports the release that is deployed. Nothing
+# deploys when the tag is refused.
 #
 # RELEASE.md is required, and its first line must name the version being released. That
 # check is the only thing that can tell notes written for this release from the previous
@@ -22,7 +35,8 @@ name: Release Tag
 #
 # workflow_dispatch is the recovery path. Use it when a release failed validation and the
 # fix landed on main after the merge: re-running the merge event would check out the
-# merge commit and never see that fix.
+# merge commit and never see that fix. It tags main at HEAD and deploys that commit
+# (`deploy` chooses how far: both stacks, qa only, or tag without deploying).
 
 on:
   pull_request:
@@ -33,6 +47,11 @@ on:
       version:
         description: "Version to tag, e.g. 2.0.1. Recovery only: a normal release reads it from the branch."
         required: true
+      deploy:
+        description: "Where to deploy main after tagging."
+        type: choice
+        options: [qa-and-production, qa, none]
+        default: qa-and-production
 
 permissions:
   contents: read
@@ -48,3 +67,91 @@ jobs:
       version-files: composer.json
       version: ${{ github.event.inputs.version || '' }}
     secrets: inherit
+
+  # The commit to deploy, and whether there is a token to deploy it with. Runs only when the
+  # tag job succeeded, so a release whose version files or notes were refused deploys nothing.
+  release:
+    name: Resolve the release commit
+    needs: tag
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.deploy != 'none'
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.gate.outputs.enabled }}
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - id: gate
+        env:
+          TOKEN: ${{ secrets._GITHUB_AUTH_TOKEN }}
+        run: |
+          if [[ -n "$TOKEN" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::_GITHUB_AUTH_TOKEN is not set; skipping the release deploy."
+          fi
+
+      # A merged release deploys the PR's merge commit, which is the commit that was tagged.
+      # The recovery path deploys main as it is now, which is what it tagged.
+      - id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          set -euo pipefail
+          SHA="${MERGE_SHA:-}"
+          if [[ -z "$SHA" ]]; then
+            SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)"
+          fi
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "Release commit: ${SHA}"
+
+  deploy_qa:
+    name: Deploy to qa
+    needs: release
+    if: needs.release.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # One release at a time per stack; a queued deploy waits, it is never cancelled half way.
+    concurrency:
+      group: release-deploy-qa
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release.outputs.sha }}
+          fetch-depth: 0
+          token: ${{ secrets._GITHUB_AUTH_TOKEN }}
+      - name: Push the release to deploy/qa and wait for its deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.release.outputs.sha }}
+        run: .github/scripts/deploy-release.sh qa "$SHA"
+
+  deploy_production:
+    name: Deploy to production
+    needs: [release, deploy_qa]
+    if: needs.release.outputs.enabled == 'true' &&
+        (github.event_name != 'workflow_dispatch' || github.event.inputs.deploy == 'qa-and-production')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # One release at a time per stack; a queued deploy waits, it is never cancelled half way.
+    concurrency:
+      group: release-deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release.outputs.sha }}
+          fetch-depth: 0
+          token: ${{ secrets._GITHUB_AUTH_TOKEN }}
+      - name: Push the release to deploy/production and wait for its deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.release.outputs.sha }}
+        run: .github/scripts/deploy-release.sh production "$SHA"
