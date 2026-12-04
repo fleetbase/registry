@@ -20,6 +20,12 @@ Automatic `free` licences never open a private listing. The caller is resolved f
 instance token (`flbi_`), a personal token with the `read` or `install` scope (downloads need
 `install`), or the website session.
 
+**Fleetbase Cloud.** The cloud instance acts for its companies. On a request that names a
+company (`X-Registry-Tenant`) it sees what that company's organization may see, on catalog
+routes as on instance routes, and not what its own organization owns: a subscriber does not
+reach the platform organization's private listings, by link or on install. Without the header
+(an image build fetching the extensions it ships) it is its own organization.
+
 **Grants** are `licences` of kind `grant`: access at no charge, given by the owning organization's owners and
 admins (Studio → Access, or the publisher API) or by staff (`/v1/admin/extensions/{slug}/access`).
 A grant can be limited to some of the organization's instances (`licences.instance_uuids`): then

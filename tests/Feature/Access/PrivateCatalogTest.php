@@ -7,8 +7,10 @@ use App\Models\Install;
 use App\Models\Instance;
 use App\Models\Licence;
 use App\Models\Membership;
+use App\Models\Organization;
 use App\Models\Release;
 use App\Models\Token;
+use App\Support\CloudPlatform;
 
 /*
  * Private extensions in the catalog API, the website and the instance API: never in lists,
@@ -197,4 +199,41 @@ it('lets the owner install its own private extension with the automatic licence'
     $this->postJson('/v1/instances/me/installs', ['extension' => 'client-secret', 'version' => '1.0.0', 'status' => Install::STATUS_INSTALLING], instanceHeaders($instance))
         ->assertCreated();
     expect(Extension::find($this->private->uuid)->licences()->value('kind'))->toBe(Licence::KIND_FREE);
+});
+
+it('shows the cloud instance the private listings of the company it acts for, not its own', function () {
+    // The platform's own organization owns the private listing, as Fleetbase's does on the cloud.
+    $platform = cloudPlatformInstance();
+    $this->private->forceFill(['organization_uuid' => $platform->organization_uuid])->save();
+    $headers = instanceHeaders($platform);
+    [$subscriber, $granted] = [cloudCompany('Subscriber'), cloudCompany('Granted')];
+    accessGrant($this->private, $granted);
+    $tenant = fn (string $company) => $headers + [CloudPlatform::TENANT_HEADER => $company];
+    $report = ['extension' => 'client-secret', 'version' => '1.0.0', 'status' => Install::STATUS_INSTALLING];
+
+    // For itself (an image build, with no company): the owner.
+    $this->getJson('/v1/catalog/extensions/client-secret', $headers)->assertOk();
+    expect(catalogSlugs($this->getJson('/v1/catalog/extensions?private=1', $headers)))->toBe(['client-secret', 'open-ext']);
+
+    // For a subscriber: as anyone without access, by slug, in a list that asks, and on install.
+    $this->getJson('/v1/catalog/extensions/client-secret', $tenant($subscriber->source_uuid))->assertNotFound();
+    $this->getJson('/v1/catalog/extensions/client-secret/releases', $tenant($subscriber->source_uuid))->assertNotFound();
+    expect(catalogSlugs($this->getJson('/v1/catalog/extensions?private=1', $tenant($subscriber->source_uuid))))->toBe(['open-ext']);
+    $this->postJson('/v1/instances/me/installs', $report, $tenant($subscriber->source_uuid))->assertNotFound();
+
+    // A company the registry has not seen, or a header that names none: nobody, and nothing is created.
+    $organizations = Organization::count();
+    $this->getJson('/v1/catalog/extensions/client-secret', $tenant('7f0c2c3e-0d1b-4f43-9a7e-3b1f9d0c1a22'))->assertNotFound();
+    $this->getJson('/v1/catalog/extensions/client-secret', $tenant('not-a-uuid'))->assertNotFound();
+    expect(Organization::count())->toBe($organizations);
+
+    // For a company holding a grant: by slug, and it can install.
+    $this->getJson('/v1/catalog/extensions/client-secret', $tenant($granted->source_uuid))->assertOk();
+    expect(catalogSlugs($this->getJson('/v1/catalog/extensions?private=1', $tenant($granted->source_uuid))))->toBe(['client-secret', 'open-ext']);
+    $this->postJson('/v1/instances/me/installs', $report, $tenant($granted->source_uuid))->assertCreated();
+
+    // Any other instance names no company: the header changes nothing for it.
+    [$client, $instance] = clientOrganization();
+    accessGrant($this->private, $client);
+    $this->getJson('/v1/catalog/extensions/client-secret', instanceHeaders($instance) + [CloudPlatform::TENANT_HEADER => $subscriber->source_uuid])->assertOk();
 });
