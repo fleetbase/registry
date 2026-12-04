@@ -417,7 +417,16 @@ it. To release:
 On the merge, [`release.yml`](.github/workflows/release.yml) checks that the branch name,
 `composer.json` and `RELEASE.md` agree and pushes the tag, and
 [`create-release.yml`](.github/workflows/create-release.yml) publishes the GitHub Release from it.
-A release does not deploy: push the tag to `deploy/<stack>` for that.
+
+The same workflow then deploys the release. It moves `deploy/qa` to the release commit, waits for
+[`cd.yml`](.github/workflows/cd.yml) to finish there, and only then moves `deploy/production`. So a
+release that does not build, or whose services do not come up on qa, never reaches production.
+It only ever fast-forwards a deploy branch: if one holds a commit that `main` does not have, the
+deploy stops and says so. A release that fails the version or notes check deploys nothing; fix it
+on `main` and run the workflow by hand (**Run workflow**, with the version), which tags and
+deploys `main` as it is.
+
+Anything that is not a release still deploys with a push to `deploy/<stack>`.
 
 ## Documentation
 
