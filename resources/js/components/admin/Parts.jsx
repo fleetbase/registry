@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, router } from '@inertiajs/react';
 import { StatusChip } from '../Status';
-import { plural } from '../../lib/format';
+import { eventLabel } from './events';
+import { dateTime, plural } from '../../lib/format';
 
 const SELECTED = { background: 'var(--surface)', color: 'var(--ink)', boxShadow: 'var(--e1), 0 0 0 1px var(--line)' };
 
@@ -9,6 +10,7 @@ const SELECTED = { background: 'var(--surface)', color: 'var(--ink)', boxShadow:
 export const ADMIN_TABS = [
     { key: 'instances', href: '/admin/instances', label: 'Instances' },
     { key: 'organizations', href: '/admin/organizations', label: 'Organizations' },
+    { key: 'accounts', href: '/admin/accounts', label: 'Accounts' },
 ];
 
 export function AdminTabs({ current }) {
@@ -150,5 +152,42 @@ export function OrganizationFlags({ organization }) {
                 </StatusChip>
             )}
         </>
+    );
+}
+
+/** A person's name, linked to their account in the admin console. */
+export function PersonLink({ person, fallback = '—' }) {
+    return person ? <Link href={`/admin/accounts/${person.id}`}>{person.name ?? (person.username ? `@${person.username}` : person.id)}</Link> : fallback;
+}
+
+/** The latest events about something: what happened, who did it and when. */
+export function History({ events = [], empty, title = 'History' }) {
+    const now = new Date();
+
+    return (
+        <section className="card" aria-labelledby="h-history" data-history>
+            <div className="card-head">
+                <h2 id="h-history" className="h3">
+                    {title}
+                </h2>
+            </div>
+            <div className="card-body">
+                {events.length === 0 ? (
+                    <p className="small muted">{empty}</p>
+                ) : (
+                    <ul role="list" className="stack" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                        {events.map((event) => (
+                            <li key={event.id} className="row between wrapflex" style={{ gap: 12 }} data-event={event.kind}>
+                                <span>
+                                    {eventLabel(event.kind)}
+                                    {event.actor?.name && <span className="muted"> by {event.actor.name}</span>}
+                                </span>
+                                <span className="small muted nowrap">{dateTime(event.created_at, now)}</span>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </div>
+        </section>
     );
 }

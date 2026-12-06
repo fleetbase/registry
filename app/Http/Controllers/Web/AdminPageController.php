@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Http\Controllers\Admin\AccountController;
 use App\Http\Controllers\Admin\InstanceController;
 use App\Http\Controllers\Admin\OrganizationController;
 use App\Models\Account;
@@ -82,6 +83,35 @@ class AdminPageController extends WebController
         abort_if(isset($data['errors']), 404);
 
         return Inertia::render('Admin/Organization', ['organization' => $data]);
+    }
+
+    /**
+     * GET /admin/accounts[?q=&status=&staff=&page=] — every account, newest first. Email
+     * addresses are masked here; the search box finds an account by its full address with a
+     * POST to /v1/admin/accounts/lookup.
+     */
+    public function accounts(Request $request): Response
+    {
+        $this->authorizeStaff($request);
+        $filters = $this->filters($request, ['q' => 'text', 'status' => AccountController::STATUSES, 'staff' => 'flag']);
+
+        return Inertia::render('Admin/Accounts', [
+            'accounts' => $this->api($request, '/v1/admin/accounts', $filters + ['page' => $this->page($request)], AccountController::class, 'index'),
+            'filters' => $filters,
+        ]);
+    }
+
+    /**
+     * GET /admin/accounts/{account} — one account by its `acct_` id. Opening it is recorded.
+     */
+    public function account(Request $request, string $account): Response
+    {
+        $this->authorizeStaff($request);
+        $data = $this->api($request, "/v1/admin/accounts/{$account}", [], AccountController::class, 'show', ['account' => $account]);
+
+        abort_if(isset($data['errors']), 404);
+
+        return Inertia::render('Admin/Account', ['account' => $data]);
     }
 
     /**

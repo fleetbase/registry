@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { vi } from 'vitest';
 import Instances from '../../pages/Admin/Instances';
 import Instance from '../../pages/Admin/Instance';
-import { compatAction, eventLabel, isStale, kindLabel, versionsLabel } from './instances';
+import { compatAction, isStale, kindLabel, versionsLabel } from './instances';
+import { eventLabel, eventSubject } from './events';
 import { query } from './Parts';
 
 const { apiGet, get } = vi.hoisted(() => ({ apiGet: vi.fn(), get: vi.fn() }));
@@ -108,6 +109,9 @@ describe('instance helpers', () => {
         expect(versionsLabel({})).toBe('Not reported');
         expect(eventLabel('instance.registered')).toBe('Registered');
         expect(eventLabel('instance.token_rotated')).toBe('Token rotated');
+        expect(eventLabel('release.checks.failed')).toBe('Checks failed');
+        expect(eventSubject('instance.registered')).toBe('Instance');
+        expect(eventSubject('webhook.received')).toBe('Webhook');
         expect(compatAction('blocked').tone).toBe('fail');
         expect(compatAction('keep').label).toBe('Works as installed');
         expect(compatAction('mystery').label).toBe('mystery');

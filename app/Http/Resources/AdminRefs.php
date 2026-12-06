@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\Account;
+use App\Models\Event;
 use App\Models\Extension;
 use App\Models\Organization;
 
@@ -35,6 +36,21 @@ class AdminRefs
     public static function extension(?Extension $extension): ?array
     {
         return $extension ? ['id' => $extension->public_id, 'slug' => $extension->slug, 'name' => $extension->name] : null;
+    }
+
+    /**
+     * What happened, who did it and when. Payloads and IP addresses stay out.
+     *
+     * @return array{id: string, kind: string, actor: array|null, created_at: mixed}
+     */
+    public static function event(Event $event): array
+    {
+        return [
+            'id' => $event->uuid,
+            'kind' => $event->kind,
+            'actor' => static::person($event->actor instanceof Account ? $event->actor : null),
+            'created_at' => $event->created_at,
+        ];
     }
 
     /**

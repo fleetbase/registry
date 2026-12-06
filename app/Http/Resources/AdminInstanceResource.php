@@ -2,7 +2,6 @@
 
 namespace App\Http\Resources;
 
-use App\Models\Account;
 use App\Models\Event;
 use App\Models\Install;
 use App\Models\Instance;
@@ -90,12 +89,7 @@ class AdminInstanceResource extends FleetbaseResource
                 'activated_at' => $activation->activated_at,
             ])->values()->all(),
             // What happened and who did it; payloads and IP addresses stay out.
-            'events' => collect($this->detail['events'])->map(fn (Event $event) => [
-                'id' => $event->uuid,
-                'kind' => $event->kind,
-                'actor' => AdminRefs::person($event->actor instanceof Account ? $event->actor : null),
-                'created_at' => $event->created_at,
-            ])->values()->all(),
+            'events' => collect($this->detail['events'])->map(fn (Event $event) => AdminRefs::event($event))->values()->all(),
         ];
     }
 }

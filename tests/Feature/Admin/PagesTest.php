@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Account;
+use App\Models\Event;
 use App\Models\Extension;
 use App\Models\Install;
 use App\Models\Instance;
@@ -106,9 +107,43 @@ it('shows staff the organizations and one organization', function () {
     $this->get('/admin/organizations/nobody')->assertNotFound();
 });
 
+it('shows staff the accounts with masked addresses, and one account in full', function () {
+    $dana = Account::factory()->create(['name' => 'Dana Owner', 'username' => 'dana', 'email' => 'dana@acme.test', 'status' => Account::STATUS_SUSPENDED]);
+    $staff = staffAccount();
+
+    actingOnWebsite($staff);
+
+    $this->get('/admin/accounts?status=suspended&staff=maybe')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Admin/Accounts')
+            ->where('filters', ['status' => 'suspended'])
+            ->has('accounts.data', 1)
+            ->where('accounts.data.0.id', $dana->public_id)
+            ->where('accounts.data.0.email', 'd•••@a•••.test'));
+
+    expect(Event::where('kind', 'admin.account_viewed')->count())->toBe(0);
+
+    $this->get('/admin/accounts/'.$dana->public_id)
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Admin/Account')
+            ->where('account.id', $dana->public_id)
+            ->where('account.email', 'dana@acme.test')
+            ->where('account.status', 'suspended')
+            ->where('account.events.0.kind', 'admin.account_viewed')
+            ->where('account.events.0.actor.id', $staff->public_id)
+            ->missing('account.password'));
+
+    // Opening the page is recorded, as the API call is.
+    expect(Event::where('kind', 'admin.account_viewed')->where('actor_uuid', $staff->uuid)->where('subject_uuid', $dana->uuid)->count())->toBe(1);
+
+    $this->get('/admin/accounts/acct_missing')->assertNotFound();
+});
+
 it('keeps the admin console from publishers and signed-out visitors', function () {
     $instance = Instance::factory()->create();
-    $urls = ['/admin/instances', '/admin/instances/'.$instance->public_id, '/admin/organizations', '/admin/organizations/'.$instance->organization->slug];
+    $urls = ['/admin/instances', '/admin/instances/'.$instance->public_id, '/admin/organizations', '/admin/organizations/'.$instance->organization->slug, '/admin/accounts', '/admin/accounts/'.Account::factory()->create()->public_id];
 
     foreach ([...$urls, '/admin'] as $url) {
         $this->get($url)->assertRedirect('/sign-in');
@@ -124,4 +159,6 @@ it('keeps the admin console from publishers and signed-out visitors', function (
             ->assertForbidden()
             ->assertInertia(fn (Assert $page) => $page->component('Error')->where('status', 403)->where('message', 'The admin console is for Fleetbase staff.'));
     }
+
+    expect(Event::where('kind', 'admin.account_viewed')->count())->toBe(0);
 });

@@ -1,4 +1,4 @@
-import { humanize, toDate } from '../../lib/format';
+import { toDate } from '../../lib/format';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -23,16 +23,6 @@ export function isStale(instance, days = 30, now = new Date()) {
 export function versionsLabel(instance) {
     const parts = [instance?.console_version && `console ${instance.console_version}`, instance?.api_version && `API ${instance.api_version}`].filter(Boolean);
     return parts.length ? parts.join(' · ') : 'Not reported';
-}
-
-const EVENTS = {
-    'instance.registered': 'Registered',
-    'instance.reregistered': 'Registered again',
-};
-
-/** `instance.registered` → `Registered`; kinds without a label read as their words. */
-export function eventLabel(kind) {
-    return EVENTS[kind] ?? humanize(String(kind ?? '').split('.').pop());
 }
 
 const ACTIONS = {

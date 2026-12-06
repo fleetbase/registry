@@ -3,7 +3,7 @@ import SiteLayout from '../../layouts/SiteLayout';
 import Icon from '../../components/Icon';
 import { ListingStatus, StatusChip, VisibilityChip } from '../../components/Status';
 import { Note } from '../../components/Ui';
-import { Fact, OrganizationFlags } from '../../components/admin/Parts';
+import { Fact, OrganizationFlags, PersonLink } from '../../components/admin/Parts';
 import { kindLabel, versionsLabel } from '../../components/admin/instances';
 import { plural, shortDate, timeAgo } from '../../lib/format';
 import { LICENCE_KINDS, ROLES, accountStatus, instanceStatus, licenceStatus, payoutStatus } from '../../lib/statuses';
@@ -87,7 +87,7 @@ export default function Organization({ organization }) {
                                     <tr key={member.id} data-member={member.id}>
                                         <th scope="row">
                                             <div className="col" style={{ gap: 2 }}>
-                                                <span>{member.name ?? member.username ?? '—'}</span>
+                                                <PersonLink person={member} />
                                                 {member.username && <span className="xs muted mono">@{member.username}</span>}
                                             </div>
                                         </th>

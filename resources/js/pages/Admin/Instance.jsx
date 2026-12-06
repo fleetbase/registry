@@ -4,8 +4,8 @@ import SiteLayout from '../../layouts/SiteLayout';
 import Icon from '../../components/Icon';
 import { StatusChip } from '../../components/Status';
 import { Note } from '../../components/Ui';
-import { Fact, OrganizationLink } from '../../components/admin/Parts';
-import { compatAction, eventLabel, isStale, kindLabel } from '../../components/admin/instances';
+import { Fact, History, OrganizationLink, PersonLink } from '../../components/admin/Parts';
+import { compatAction, isStale, kindLabel } from '../../components/admin/instances';
 import { api } from '../../lib/api';
 import { dateTime, plural, shortDate, timeAgo } from '../../lib/format';
 import { installStatus, instanceStatus } from '../../lib/statuses';
@@ -57,7 +57,7 @@ export default function Instance({ instance }) {
                                 <OrganizationLink organization={organization} />
                             </Fact>
                             <Fact label="Registered by" data-fact="registered_by">
-                                {instance.registered_by?.name ?? instance.registered_by?.username ?? '—'}
+                                <PersonLink person={instance.registered_by} />
                             </Fact>
                             <Fact label="Registered">{shortDate(instance.created_at) || '—'}</Fact>
                             <Fact label="Last seen" data-fact="last_seen">
@@ -173,30 +173,7 @@ export default function Instance({ instance }) {
 
                     <UpgradeCheck instance={instance} />
 
-                    <section className="card" aria-labelledby="h-history" data-history>
-                        <div className="card-head">
-                            <h2 id="h-history" className="h3">
-                                History
-                            </h2>
-                        </div>
-                        <div className="card-body">
-                            {events.length === 0 ? (
-                                <p className="small muted">Nothing recorded for this instance.</p>
-                            ) : (
-                                <ul role="list" className="stack" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-                                    {events.map((event) => (
-                                        <li key={event.id} className="row between wrapflex" style={{ gap: 12 }} data-event={event.kind}>
-                                            <span>
-                                                {eventLabel(event.kind)}
-                                                {event.actor?.name && <span className="muted"> by {event.actor.name}</span>}
-                                            </span>
-                                            <span className="small muted nowrap">{dateTime(event.created_at, now)}</span>
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
-                        </div>
-                    </section>
+                    <History events={events} empty="Nothing recorded for this instance." />
                 </div>
             </div>
         </SiteLayout>

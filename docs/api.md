@@ -153,9 +153,9 @@ Personal token with the `review` scope, held by a member of an `is_staff` organi
 ### Admin console
 
 Personal token with the `admin` scope (not `review`), held by a member of an `is_staff`
-organization. Read-only; reads are not recorded as events. Responses never carry a token, a
-token hash or a Stripe account id. People are `{id, name, username}`; an email address appears
-only where the table says so.
+organization. Responses never carry a token, a token hash, a password or a Stripe account id.
+People are `{id, name, username}`; an email address appears only where the table says so. Reads
+are not recorded as events, except opening one account.
 
 | Method and path | Purpose |
 | --- | --- |
@@ -163,6 +163,9 @@ only where the table says so.
 | `GET /v1/admin/instances/{inst_id}` | One instance: the list fields plus `registered_by`, `last_seen_ip`, `installs` (the latest attempt per extension: installing, installed or failed, newest first, 100 at most; each with its extension, release version, status, the organization it is for and `error`), `activations` (seats held: licence id, kind, status and organization, extension, release version, `activated_at`) and `events` (the latest 20 about the instance: `kind`, `actor`, `created_at`; no payload, no address) |
 | `GET /v1/admin/organizations?q=&type=&staff=&verified=&publisher=&page=&per_page=` | Every organization, newest first, removed ones included (`removed_at`). `q` matches the name, the slug or an `org_` id; `type` is `personal` or `team`; `staff=1` keeps staff organizations; `verified` is `1` or `0`; `publisher=1` keeps organizations with a listing. Each has `id`, `slug`, `name`, `is_personal`, `is_staff`, `is_verified`, `verified_at`, `payout_status`, `has_stripe_account`, `members_count`, `instances_count`, `extensions_count`, `licences_count` (active licences held), `removed_at`, `created_at` |
 | `GET /v1/admin/organizations/{slug or org_id}` | One organization: the list fields plus `website`, `members` (`id`, `name`, `username`, `email`, account `status`, `role`, `joined_at`), `instances` (as in the instances list), `extensions` (its listings: `id`, `slug`, `name`, `status`, `visibility`, `latest_version`, `installs_count`) and `licences` (held: `id`, `extension`, `kind`, `status`, `seats_used`, `max_activations`, `expires_at`, `created_at`); each list 100 at most |
+| `GET /v1/admin/accounts?q=&status=&staff=&page=&per_page=` | Every account, newest first. `q` matches the name, the username, the GitHub login or an `acct_` id, never the email address; `status` is `active`, `pending_verification`, `suspended` or `removed`; `staff=1` keeps staff. Each has `id`, `name`, `username`, `email` (masked: `d•••@a•••.com`), `email_verified`, `status`, `is_staff`, `organizations_count`, `last_login_at`, `created_at` |
+| `POST /v1/admin/accounts/lookup` `{email}` | The `id` of the account with exactly this email address, or 404. A POST so the address stays out of URLs and logs |
+| `GET /v1/admin/accounts/{acct_id}` | One account: the list fields with `email` in full, plus `email_verified_at`, `github_login`, `timezone`, `last_login_ip`, `removed_at`, `suspension` (`reason`, `by`, `at` while suspended), `organizations` (each with `role` and `joined_at`), `tokens` (personal tokens and website sessions, 100 at most: `id`, `name`, `masked`, `kind`, `scopes`, `organization`, `status`, `expires_at`, `last_used_at`, `last_used_ip`, `revoked_at`, `created_at`) and `events` (the latest 30 about or by the account: `kind`, `actor`, `created_at`). Records `admin.account_viewed` with the staff member as actor, once per staff member and account in 15 minutes |
 
 ## Maintenance mode
 

@@ -4,6 +4,7 @@ use App\Http\Controllers\Account\AccountController;
 use App\Http\Controllers\Account\GithubController as AccountGithubController;
 use App\Http\Controllers\Account\InstanceCodeController;
 use App\Http\Controllers\Account\TokenController;
+use App\Http\Controllers\Admin\AccountController as AdminAccountController;
 use App\Http\Controllers\Admin\FacilitatorFeeController;
 use App\Http\Controllers\Admin\FinanceController;
 use App\Http\Controllers\Admin\InstanceController as AdminInstanceController;
@@ -205,6 +206,9 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
     Route::prefix('admin')->name('admin.')->middleware(['auth:token,web', 'throttle:api', 'scope:admin', 'staff'])->group(function () {
         Route::get('instances', [AdminInstanceController::class, 'index'])->name('instances.index');
         Route::get('instances/{instance}', [AdminInstanceController::class, 'show'])->name('instances.show');
+        Route::get('accounts', [AdminAccountController::class, 'index'])->name('accounts.index');
+        Route::post('accounts/lookup', [AdminAccountController::class, 'lookup'])->name('accounts.lookup');
+        Route::get('accounts/{account}', [AdminAccountController::class, 'show'])->name('accounts.show');
         Route::get('organizations', [AdminOrganizationController::class, 'index'])->name('organizations.index');
         Route::get('organizations/{organization}', [AdminOrganizationController::class, 'show'])->name('organizations.show');
     });
