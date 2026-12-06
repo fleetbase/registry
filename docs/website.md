@@ -35,3 +35,4 @@ a website page (unknown paths render the website's 404).
 | `/studio/insights/{organization?}[?extension=&from=&to=&group=]` | Insights: installs, uninstalls, active instances, purchases and net revenue against the previous period, a trend chart, active installs by version, recent events, CSV (see [Publisher analytics](analytics.md)) |
 | `/studio/payouts/{slug?}` | Payouts: Stripe onboarding and account management (Connect.js), balance, schedule, sales and CSV |
 | `/review`, `/review/publish`, `/review/releases/{id}`, `/review/finance` | Staff review console (finance: fee revenue, refunds, disputes, per-publisher totals, refunds) |
+| `/admin/instances`, `/admin/instances/{inst_id}` | Staff admin console: every registered instance (search, kind, status, organization, not seen for 30 days), and one instance with its installs, licence seats, history and an upgrade check. Read-only; `/admin` redirects to the instances |

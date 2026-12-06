@@ -1,0 +1,89 @@
+<?php
+
+use App\Models\Account;
+use App\Models\Extension;
+use App\Models\Install;
+use App\Models\Instance;
+use App\Models\Organization;
+use Inertia\Testing\AssertableInertia as Assert;
+
+it('shows staff every instance and passes the filters through', function () {
+    $acme = Organization::factory()->create(['name' => 'Acme Logistics', 'slug' => 'acme']);
+    $production = Instance::factory()->for($acme)->create(['name' => 'Acme production', 'last_seen_at' => now()]);
+    Instance::factory()->for($acme)->create(['name' => 'Acme staging', 'last_seen_at' => now()->subDays(45)]);
+    Instance::factory()->create(['name' => 'Globex console', 'last_seen_at' => now()->subHour()]);
+
+    actingOnWebsite(staffAccount());
+
+    $this->get('/admin/instances')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Admin/Instances')
+            ->where('filters', [])
+            ->has('instances.data', 3)
+            ->where('instances.meta.total', 3)
+            ->where('instances.meta.stale_after_days', 30)
+            ->where('instances.data.0.id', $production->public_id)
+            ->where('instances.data.0.organization.slug', 'acme')
+            ->missing('instances.data.0.last_seen_ip'));
+
+    $this->get('/admin/instances?organization=acme&stale=1&q=Acme')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('filters', ['q' => 'Acme', 'organization' => 'acme', 'stale' => '1'])
+            ->has('instances.data', 1)
+            ->where('instances.data.0.name', 'Acme staging'));
+
+    // A filter the API would refuse is dropped, not shown as an error page.
+    $this->get('/admin/instances?kind=mainframe&status=asleep&stale=maybe&page=abc')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('filters', [])->has('instances.data', 3));
+
+    $this->get('/admin')->assertRedirect('/admin/instances');
+});
+
+it('shows staff one instance with its installs', function () {
+    $owner = Account::factory()->create(['name' => 'Dana Owner']);
+    $instance = Instance::factory()->create(['name' => 'Acme production', 'registered_by_account_uuid' => $owner->uuid, 'meta' => ['last_seen_ip' => '203.0.113.9']]);
+    $extension = Extension::factory()->published()->create(['slug' => 'route-optimizer']);
+    Install::factory()->create(['instance_uuid' => $instance->uuid, 'extension_uuid' => $extension->uuid]);
+
+    actingOnWebsite(staffAccount());
+
+    $this->get('/admin/instances/'.$instance->public_id)
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Admin/Instance')
+            ->where('instance.id', $instance->public_id)
+            ->where('instance.name', 'Acme production')
+            ->where('instance.registered_by.name', 'Dana Owner')
+            ->missing('instance.registered_by.email')
+            ->where('instance.last_seen_ip', '203.0.113.9')
+            ->where('instance.installs_count', 1)
+            ->where('instance.installs.0.extension.slug', 'route-optimizer')
+            ->has('instance.activations', 0)
+            ->has('instance.events', 0)
+            ->missing('instance.token_hash'));
+
+    $this->get('/admin/instances/inst_missing')->assertNotFound();
+});
+
+it('keeps the admin console from publishers and signed-out visitors', function () {
+    $instance = Instance::factory()->create();
+    $urls = ['/admin/instances', '/admin/instances/'.$instance->public_id];
+
+    foreach ([...$urls, '/admin'] as $url) {
+        $this->get($url)->assertRedirect('/sign-in');
+    }
+
+    // An owner of the instance's organization is not staff.
+    [$account] = publisher();
+    $account->organizations()->attach($instance->organization_uuid, ['role' => 'owner']);
+    actingOnWebsite($account);
+
+    foreach ($urls as $url) {
+        $this->get($url)
+            ->assertForbidden()
+            ->assertInertia(fn (Assert $page) => $page->component('Error')->where('status', 403)->where('message', 'The admin console is for Fleetbase staff.'));
+    }
+});

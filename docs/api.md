@@ -23,7 +23,7 @@ validation failures add a `fields` map. Resources are returned unwrapped; paged 
 | `POST /v1/account/password` | current_password, password, password_confirmation. Also ends the account's other website sessions |
 | `DELETE /v1/account/github` | Disconnects GitHub; returns the account. 422 when GitHub is not connected, or (`code: password_required`) when the account has no password to sign in with |
 | `GET /v1/account/tokens` | The caller's tokens, masked (`flbp_…a1b2`) |
-| `POST /v1/account/tokens` | name, scopes (`read`, `publish`, `install`, `instance:register`, `review`, `*`), expires_in_days (max 365), optional organization. Plaintext returned once |
+| `POST /v1/account/tokens` | name, scopes (`read`, `publish`, `install`, `instance:register`, `review`, `admin`, `*`), expires_in_days (max 365), optional organization. Plaintext returned once |
 | `DELETE /v1/account/tokens/{id}` | Revoke |
 | `GET /v1/organizations` | The caller's organizations with role and member count |
 | `POST /v1/organizations` | name, optional slug, website, bio. The caller becomes owner |
@@ -149,6 +149,17 @@ Personal token with the `review` scope, held by a member of an `is_staff` organi
 | `PATCH /v1/admin/licences/{id}` | `max_activations`: seats, at least the seats in use |
 | `POST /v1/admin/facilitator-fees` | `rate_bps` (0 to 5000; 1000 = 10%), optional `effective_from` (now or later, never earlier) and `note`. Adds a row; rows are never edited |
 | `GET /v1/admin/finance`, `/finance/purchases`, `/finance/monthly.csv`, `POST /v1/admin/purchases/{id}/refund` | Staff finance and refunds; see [Commerce](commerce.md#staff-finance-and-refunds) |
+
+### Admin console
+
+Personal token with the `admin` scope (not `review`), held by a member of an `is_staff`
+organization. Read-only; reads are not recorded as events. Responses never carry a token, a
+token hash or an email address: people are `{id, name, username}`.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /v1/admin/instances?q=&kind=&status=&organization=&stale=&page=&per_page=` | Every registered instance, most recently seen first and never-seen last, 25 a page (`per_page` up to 100). `q` matches the name, the host or an `inst_` id; `kind` is `cloud` or `self_hosted`; `status` is `active` or `revoked` (a removed instance reads as revoked); `organization` is a slug or `org_` id; `stale=1` keeps instances not seen for 30 days (`meta.stale_after_days`) or never. Each has `id`, `name`, `host`, `kind`, `is_platform` (the Fleetbase Cloud instance), `console_version`, `api_version`, `status`, `organization`, `installs_count` (installed now), `seats_count` (licence seats held), `last_seen_at`, `created_at` |
+| `GET /v1/admin/instances/{inst_id}` | One instance: the list fields plus `registered_by`, `last_seen_ip`, `installs` (the latest attempt per extension: installing, installed or failed, newest first, 100 at most; each with its extension, release version, status, the organization it is for and `error`), `activations` (seats held: licence id, kind, status and organization, extension, release version, `activated_at`) and `events` (the latest 20 about the instance: `kind`, `actor`, `created_at`; no payload, no address) |
 
 ## Maintenance mode
 

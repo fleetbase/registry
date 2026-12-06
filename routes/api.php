@@ -6,6 +6,7 @@ use App\Http\Controllers\Account\InstanceCodeController;
 use App\Http\Controllers\Account\TokenController;
 use App\Http\Controllers\Admin\FacilitatorFeeController;
 use App\Http\Controllers\Admin\FinanceController;
+use App\Http\Controllers\Admin\InstanceController as AdminInstanceController;
 use App\Http\Controllers\Admin\LicenceController as AdminLicenceController;
 use App\Http\Controllers\Admin\ReviewController;
 use App\Http\Controllers\Auth\AuthController;
@@ -61,6 +62,8 @@ use Illuminate\Support\Facades\Route;
 | an organization for its owners, admins, publishers and billing members.
 | Admin routes: personal token (or website session) with the `review` scope, member of an
 | `is_staff` organization. Finance (`admin/finance`, refunds) sits behind the same middleware.
+| The admin console (`admin/instances`) reads across every organization and needs the `admin`
+| scope instead, with the same staff membership.
 | Commerce: organization Stripe Connect, payouts and billing take a personal token or the
 | website session; checkout runs from an instance (flbi_) or the website; Stripe posts signed
 | webhooks to `webhooks/stripe` (no session, no CSRF, no token).
@@ -195,6 +198,12 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
         Route::get('finance/monthly.csv', [FinanceController::class, 'export'])->name('finance.export');
         Route::post('purchases/{purchase}/refund', [FinanceController::class, 'refund'])->name('purchases.refund');
         Route::get('instances/{instance}/compatibility', [CompatibilityController::class, 'show'])->name('instances.compatibility');
+    });
+
+    // The admin console: data across every organization, so its own scope rather than `review`.
+    Route::prefix('admin')->name('admin.')->middleware(['auth:token,web', 'throttle:api', 'scope:admin', 'staff'])->group(function () {
+        Route::get('instances', [AdminInstanceController::class, 'index'])->name('instances.index');
+        Route::get('instances/{instance}', [AdminInstanceController::class, 'show'])->name('instances.show');
     });
 
     // Instances authenticate with flbi_ tokens only: never a session or CSRF.

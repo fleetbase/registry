@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Auth\GithubSignInController;
 use App\Http\Controllers\Web\AccountPageController;
+use App\Http\Controllers\Web\AdminPageController;
 use App\Http\Controllers\Web\CatalogPageController;
 use App\Http\Controllers\Web\ReviewPageController;
 use App\Http\Controllers\Web\StudioPageController;
@@ -12,8 +13,8 @@ use Illuminate\Support\Facades\Route;
 | Website (Inertia)
 |--------------------------------------------------------------------------
 |
-| The registry website: public catalog pages, account pages, the publisher Studio and the
-| staff review console. Pages are rendered with Inertia (React) from the same controllers that
+| The registry website: public catalog pages, account pages, the publisher Studio, the staff
+| review console and the staff admin console. Pages are rendered with Inertia (React) from the same controllers that
 | serve /v1; writes go from the browser to /v1 with the session cookie and XSRF header.
 | /v1, /npm, /composer and /up are API routes and never reach this file's fallback.
 |
@@ -57,6 +58,10 @@ Route::middleware('auth:web')->group(function () {
     Route::get('review/publish', [ReviewPageController::class, 'pending'])->name('review.pending');
     Route::get('review/releases/{release}', [ReviewPageController::class, 'release'])->name('review.release');
     Route::get('review/finance', [ReviewPageController::class, 'finance'])->name('review.finance');
+
+    Route::redirect('admin', '/admin/instances')->name('admin');
+    Route::get('admin/instances', [AdminPageController::class, 'instances'])->name('admin.instances');
+    Route::get('admin/instances/{instance}', [AdminPageController::class, 'instance'])->name('admin.instance');
 });
 
 // Everything else is a 404: an Inertia page on the website, the JSON envelope under /v1 (any

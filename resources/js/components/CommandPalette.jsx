@@ -65,7 +65,12 @@ export default function CommandPalette({ open, onClose }) {
                   ['New extension', '/studio/new', 'plus'],
                   ['Tokens', '/account/tokens', 'key'],
                   ['Organizations', '/account/organizations', 'building'],
-                  ...(account.is_staff ? [['Review queue', '/review', 'gavel']] : []),
+                  ...(account.is_staff
+                      ? [
+                            ['Review queue', '/review', 'gavel'],
+                            ['Admin: instances', '/admin/instances', 'monitor'],
+                        ]
+                      : []),
               ]
             : [
                   ['Sign in', '/sign-in', 'user'],

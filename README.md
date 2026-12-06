@@ -112,7 +112,7 @@ flowchart LR
 | **Licences and seats** | A purchase gives an organization a licence with seats, one seat per instance. Free extensions get an automatic licence |
 | **Private extensions** | Listings only the organizations you grant can see, download or install, optionally limited to named instances |
 | **Trusted publishing** | Publish from GitHub Actions with a short-lived OIDC token instead of a stored secret |
-| **Publisher website** | Discover, account and organization pages, Studio (listings, releases, access, insights, payouts) and the staff review console, in light and dark |
+| **Publisher website** | Discover, account and organization pages, Studio (listings, releases, access, insights, payouts), the staff review console and the staff admin console, in light and dark |
 | **Analytics** | Installs, updates, uninstalls, active instances, purchases and revenue per listing or organization, with CSV export |
 
 ## How it works
@@ -133,7 +133,7 @@ the organization's licence. See [Instance API](docs/instances.md).
 
 | Prefix | Kind | Held by |
 | --- | --- | --- |
-| `flbp_` | Personal token, scoped (`read`, `publish`, `install`, `instance:register`, `review`) and expiring | The CLI, CI jobs, npm and Composer clients |
+| `flbp_` | Personal token, scoped (`read`, `publish`, `install`, `instance:register`, `review`, `admin`) and expiring | The CLI, CI jobs, npm and Composer clients |
 | `flbi_` | Instance token | A registered Fleetbase instance |
 | `flbt_` | Trusted publishing token, valid 15 minutes, limited to one listing's release routes | A GitHub Actions run |
 | `flbs_` | Website session token | The server only; the browser holds a session cookie |
