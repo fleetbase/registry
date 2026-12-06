@@ -69,6 +69,11 @@ export default function CommandPalette({ open, onClose }) {
                       ? [
                             ['Review queue', '/review', 'gavel'],
                             ['Admin: instances', '/admin/instances', 'monitor'],
+                            ['Admin: organizations', '/admin/organizations', 'building'],
+                            ['Admin: accounts', '/admin/accounts', 'user'],
+                            ['Admin: extensions', '/admin/extensions', 'box'],
+                            ['Admin: licences', '/admin/licences', 'key'],
+                            ['Admin: activity', '/admin/activity', 'clock'],
                         ]
                       : []),
               ]

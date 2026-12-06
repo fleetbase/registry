@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\ActsAsStaff;
 use App\Http\Controllers\Admin\Concerns\ListsForStaff;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\AdminAccountResource;
@@ -13,15 +14,19 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * Fleetbase staff's view of the accounts in the registry. The list never matches on or shows a
  * full email address; `lookup` finds the account behind one exact address; opening an account
  * shows its address, organizations, tokens (masked) and history, and is itself recorded.
- * Needs the `admin` scope and a staff organization.
+ * Staff suspend an account and lift a suspension. Needs the `admin` scope and a staff
+ * organization; the writes need the website session.
  */
 class AccountController extends Controller
 {
+    use ActsAsStaff;
     use ListsForStaff;
 
     /** The most organizations and tokens one account's page lists. */
@@ -125,6 +130,100 @@ class AccountController extends Controller
             ->get();
 
         return response()->json(AdminAccountResource::detailed($found, $memberships, $tokens, $events)->resolve($request));
+    }
+
+    /**
+     * POST /v1/admin/accounts/{id}/suspend {reason, confirm} — the account can no longer sign in
+     * and its tokens stop working; its website sessions are revoked. `confirm` is the account's
+     * id. Its organizations, listings and instances are untouched. Staff accounts and the
+     * caller's own are refused. Recorded as `account.suspended`.
+     */
+    public function suspend(Request $request, string $account): JsonResponse
+    {
+        $found = $this->existing($account);
+        $data = $request->validate([
+            'reason' => self::REASON,
+            'confirm' => ['required', 'string', Rule::in([$found->public_id])],
+        ], ['confirm.in' => 'Type the account id to confirm.']);
+        $staff = $request->user();
+
+        if ($staff instanceof Account && $staff->is($found)) {
+            throw new ConflictHttpException('You cannot suspend your own account.');
+        }
+
+        if ($found->is_staff) {
+            throw new ConflictHttpException('A staff account cannot be suspended here: remove it from the staff organization first.');
+        }
+
+        if ($found->status === Account::STATUS_SUSPENDED) {
+            throw new ConflictHttpException('This account is already suspended.');
+        }
+
+        $sessions = 0;
+        $this->act($request, 'account.suspended', $found, ['reason' => $data['reason']], function () use ($found, $staff, $data, &$sessions) {
+            $found->forceFill([
+                'status' => Account::STATUS_SUSPENDED,
+                'meta' => array_merge((array) $found->meta, ['suspension' => [
+                    'reason' => $data['reason'],
+                    'by' => $staff instanceof Account ? $staff->public_id : null,
+                    'at' => now()->toIso8601String(),
+                    'previous_status' => $found->status,
+                ]]),
+            ])->save();
+
+            // Signed out everywhere. Personal tokens are refused while the account is suspended
+            // and work again when the suspension is lifted.
+            $sessions = Token::query()
+                ->where('account_uuid', $found->uuid)
+                ->where('prefix', Token::PREFIX_SESSION)
+                ->whereNull('revoked_at')
+                ->update(['revoked_at' => now(), 'updated_at' => now()]);
+
+            return ['sessions_revoked' => $sessions];
+        });
+
+        return response()->json(['id' => $found->public_id, 'status' => $found->status, 'sessions_revoked' => $sessions]);
+    }
+
+    /**
+     * POST /v1/admin/accounts/{id}/unsuspend {reason} — lift the suspension: the account goes
+     * back to the status it had. Recorded as `account.unsuspended`.
+     */
+    public function unsuspend(Request $request, string $account): JsonResponse
+    {
+        $found = $this->existing($account);
+        $data = $request->validate(['reason' => self::REASON]);
+
+        if ($found->status !== Account::STATUS_SUSPENDED) {
+            throw new ConflictHttpException('This account is not suspended.');
+        }
+
+        $previous = $found->meta['suspension']['previous_status'] ?? null;
+        $status = in_array($previous, [Account::STATUS_ACTIVE, Account::STATUS_PENDING_VERIFICATION], true)
+            ? $previous
+            : ($found->hasVerifiedEmail() ? Account::STATUS_ACTIVE : Account::STATUS_PENDING_VERIFICATION);
+
+        $this->act($request, 'account.unsuspended', $found, ['reason' => $data['reason'], 'status' => $status], function () use ($found, $status) {
+            $meta = (array) $found->meta;
+            unset($meta['suspension']);
+            $found->forceFill(['status' => $status, 'meta' => $meta])->save();
+        });
+
+        return response()->json(['id' => $found->public_id, 'status' => $found->status, 'sessions_revoked' => 0]);
+    }
+
+    /**
+     * The account an action changes: not a removed one.
+     */
+    protected function existing(string $id): Account
+    {
+        $found = static::find($id) ?? throw new NotFoundHttpException('Account not found.');
+
+        if ($found->trashed()) {
+            throw new ConflictHttpException('This account was removed.');
+        }
+
+        return $found;
     }
 
     /**

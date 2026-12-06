@@ -190,3 +190,49 @@ describe('revoking a token', () => {
         expect(within(dialog).getByRole('button', { name: 'Revoke session' })).toBeInTheDocument();
     });
 });
+
+describe('suspending an account', () => {
+    it('needs a reason and the account id typed, and lifts a suspension with a reason', async () => {
+        apiPost.mockResolvedValue({});
+        const { rerender } = render(<Account account={account()} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Suspend account' }));
+        let dialog = await screen.findByRole('dialog');
+        const submit = dialog.querySelector('[data-confirm-action="suspend-account"]');
+
+        fireEvent.change(dialog.querySelector('[data-action-reason]'), { target: { value: 'Chargeback fraud' } });
+        fireEvent.click(submit);
+        expect(within(dialog).getByText('Type acct_dana to confirm.')).toBeInTheDocument();
+        expect(apiPost).not.toHaveBeenCalled();
+
+        fireEvent.change(dialog.querySelector('[data-action-confirm]'), { target: { value: 'acct_dana' } });
+        fireEvent.click(submit);
+        await waitFor(() => expect(apiPost).toHaveBeenCalledWith('/admin/accounts/acct_dana/suspend', { reason: 'Chargeback fraud', confirm: 'acct_dana' }));
+        await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+
+        rerender(<Account account={account({ status: 'suspended', suspension: { reason: 'Chargeback fraud', by: 'acct_me', at: '2026-12-01T09:00:00Z' } })} />);
+        expect(screen.queryByRole('button', { name: 'Suspend account' })).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Lift suspension' }));
+        dialog = await screen.findByRole('dialog');
+        fireEvent.click(dialog.querySelector('[data-confirm-action="unsuspend-account"]'));
+        expect(apiPost).toHaveBeenCalledTimes(1);
+
+        fireEvent.change(dialog.querySelector('[data-action-reason]'), { target: { value: 'Bank confirmed the payment' } });
+        fireEvent.click(dialog.querySelector('[data-confirm-action="unsuspend-account"]'));
+        await waitFor(() => expect(apiPost).toHaveBeenLastCalledWith('/admin/accounts/acct_dana/unsuspend', { reason: 'Bank confirmed the payment' }));
+    });
+
+    it('does not offer to suspend a staff account, your own or a removed one', () => {
+        const { rerender } = render(<Account account={account({ is_staff: true, tokens: [] })} />);
+        expect(document.querySelector('[data-action="suspend"]')).toBeNull();
+
+        rerender(<Account account={account({ id: 'acct_me', tokens: [] })} />);
+        expect(document.querySelector('[data-action="suspend"]')).toBeNull();
+
+        rerender(<Account account={account({ status: 'removed', removed_at: '2026-11-01T09:00:00Z', tokens: [] })} />);
+        expect(document.querySelector('[data-action="suspend"]')).toBeNull();
+
+        rerender(<Account account={account({ status: 'pending_verification', tokens: [] })} />);
+        expect(document.querySelector('[data-action="suspend"]')).not.toBeNull();
+    });
+});

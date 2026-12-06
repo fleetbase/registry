@@ -288,6 +288,7 @@ repository. See [Trusted publishing](docs/trusted-publishing.md).
 | `/v1/catalog/*` | Listings, releases, publishers, categories | None (a token reveals private listings) | [API](docs/api.md#public-catalog) |
 | `/v1/publisher/*` | Listings, media, prices, releases, access grants, stats | `publish` scope | [API](docs/api.md#publisher-api) |
 | `/v1/admin/*` | Review queue, suspensions, featuring, licences, fees, finance | `review` scope and a staff organization | [API](docs/api.md#admin-api) |
+| `/v1/admin/{instances,organizations,accounts,extensions,events}` | The staff admin console: every instance, organization, account and listing, the audit log, and staff actions (suspend an account, revoke an instance or a token, verify an organization) | `admin` scope and a staff organization; writes need the website session | [API](docs/api.md#admin-console) |
 | `/v1/instances/*` | Registration, updates, compatibility, install reports, checkout | Instance token | [Instances](docs/instances.md) |
 | `/v1/auth/oidc/github` | Exchange a GitHub Actions OIDC token for a publish token | The OIDC token | [Trusted publishing](docs/trusted-publishing.md) |
 | `/v1/purchases/*`, `/v1/webhooks/stripe` | Website checkout and Stripe webhooks | Session or token; Stripe signature | [Commerce](docs/commerce.md) |

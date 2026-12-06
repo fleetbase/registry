@@ -203,3 +203,125 @@ it('refuses a website write without the CSRF token', function () {
     $this->withHeader('X-CSRF-TOKEN', 'wrong')->postJson('/v1/admin/organizations/acme/verify')->assertStatus(419);
     expect($acme->fresh()->isVerified())->toBeFalse();
 });
+
+it('suspends an account: it is signed out, cannot sign in and its tokens stop working', function () {
+    $dana = Account::factory()->create(['email' => 'dana@acme.test', 'password' => 'password']);
+    $acme = Organization::factory()->create();
+    $dana->organizations()->attach($acme->uuid, ['role' => 'owner']);
+    $listing = Extension::factory()->published()->for($acme)->create();
+    $personal = Token::issue($dana, 'CI', [Token::SCOPE_READ]);
+    $session = Token::issue($dana, 'Website', [Token::SCOPE_ALL], null, null, Token::PREFIX_SESSION);
+    $staff = actingInAdminConsole();
+    $url = "/v1/admin/accounts/{$dana->public_id}/suspend";
+
+    // A reason and the account's id, typed.
+    $this->postJson($url)->assertStatus(422)->assertJsonValidationErrors(['reason', 'confirm'], 'fields');
+    $this->postJson($url, ['reason' => 'Chargeback fraud', 'confirm' => $staff->public_id])->assertStatus(422)->assertJsonPath('fields.confirm.0', 'Type the account id to confirm.');
+    expect($dana->fresh()->status)->toBe(Account::STATUS_ACTIVE);
+
+    $this->postJson($url, ['reason' => 'Chargeback fraud', 'confirm' => $dana->public_id])
+        ->assertOk()
+        ->assertExactJson(['id' => $dana->public_id, 'status' => Account::STATUS_SUSPENDED, 'sessions_revoked' => 1]);
+    $this->postJson($url, ['reason' => 'Chargeback fraud', 'confirm' => $dana->public_id])->assertStatus(409)->assertExactJson(['errors' => ['This account is already suspended.']]);
+
+    $dana->refresh();
+    $event = Event::where('kind', 'account.suspended')->sole();
+    expect($dana->status)->toBe(Account::STATUS_SUSPENDED)
+        ->and($dana->meta['suspension'])->toMatchArray(['reason' => 'Chargeback fraud', 'by' => $staff->public_id, 'previous_status' => Account::STATUS_ACTIVE])
+        ->and($session->fresh()->isRevoked())->toBeTrue()
+        // The personal token is kept: it is refused while the account is suspended.
+        ->and($personal->fresh()->isRevoked())->toBeFalse()
+        ->and($event->subject_uuid)->toBe($dana->uuid)
+        ->and($event->actor_uuid)->toBe($staff->uuid)
+        ->and($event->payload)->toBe(['reason' => 'Chargeback fraud', 'sessions_revoked' => 1])
+        // Its organization and listing are untouched.
+        ->and($listing->fresh()->status)->toBe(Extension::STATUS_PUBLISHED)
+        ->and($acme->fresh()->trashed())->toBeFalse();
+
+    // The account's page says why.
+    $this->getJson('/v1/admin/accounts/'.$dana->public_id)
+        ->assertOk()
+        ->assertJsonPath('status', Account::STATUS_SUSPENDED)
+        ->assertJsonPath('suspension.reason', 'Chargeback fraud')
+        ->assertJsonPath('suspension.by', $staff->public_id);
+
+    $this->flushHeaders();
+    $this->withCredentials = false;
+    $this->withToken($personal->plainTextToken)->getJson('/v1/account')->assertStatus(401);
+    $this->flushHeaders();
+    $this->postJson('/v1/auth/login', ['email' => 'dana@acme.test', 'password' => 'password'])->assertStatus(403);
+});
+
+it('lifts a suspension: the account gets its status back and its tokens work again', function () {
+    $dana = Account::factory()->create();
+    $pending = Account::factory()->create(['status' => Account::STATUS_PENDING_VERIFICATION, 'email_verified_at' => null]);
+    $legacy = Account::factory()->create(['status' => Account::STATUS_SUSPENDED]);
+    $personal = Token::issue($dana, 'CI', [Token::SCOPE_READ]);
+    $staff = actingInAdminConsole();
+
+    foreach ([$dana, $pending] as $account) {
+        $this->postJson("/v1/admin/accounts/{$account->public_id}/suspend", ['reason' => 'Chargeback fraud', 'confirm' => $account->public_id])->assertOk();
+    }
+
+    $this->postJson("/v1/admin/accounts/{$dana->public_id}/unsuspend")->assertStatus(422);
+    $this->postJson("/v1/admin/accounts/{$dana->public_id}/unsuspend", ['reason' => 'Bank confirmed the payment'])
+        ->assertOk()
+        ->assertExactJson(['id' => $dana->public_id, 'status' => Account::STATUS_ACTIVE, 'sessions_revoked' => 0]);
+    $this->postJson("/v1/admin/accounts/{$dana->public_id}/unsuspend", ['reason' => 'Bank confirmed the payment'])->assertStatus(409)->assertExactJson(['errors' => ['This account is not suspended.']]);
+
+    // An account that had not verified its email goes back to waiting for that; one suspended
+    // before suspensions kept the earlier status goes by whether its email is verified.
+    $this->postJson("/v1/admin/accounts/{$pending->public_id}/unsuspend", ['reason' => 'Mistaken identity'])->assertOk()->assertJsonPath('status', Account::STATUS_PENDING_VERIFICATION);
+    $this->postJson("/v1/admin/accounts/{$legacy->public_id}/unsuspend", ['reason' => 'Old suspension'])->assertOk()->assertJsonPath('status', Account::STATUS_ACTIVE);
+
+    $event = Event::where('kind', 'account.unsuspended')->orderBy('id')->first();
+    expect($dana->fresh()->status)->toBe(Account::STATUS_ACTIVE)
+        ->and($dana->fresh()->meta['suspension'] ?? null)->toBeNull()
+        ->and($event->actor_uuid)->toBe($staff->uuid)
+        ->and($event->payload)->toBe(['reason' => 'Bank confirmed the payment', 'status' => Account::STATUS_ACTIVE]);
+
+    $this->getJson('/v1/admin/accounts/'.$dana->public_id)->assertOk()->assertJsonPath('suspension', null);
+
+    $this->flushHeaders();
+    $this->withCredentials = false;
+    $this->withToken($personal->plainTextToken)->getJson('/v1/account')->assertOk();
+});
+
+it('refuses to suspend yourself, a staff account, a removed account and an unknown one', function () {
+    $staff = actingInAdminConsole();
+    $colleague = staffAccount();
+    $removed = Account::factory()->create();
+    $removed->delete();
+    $body = fn (Account $account) => ['reason' => 'Chargeback fraud', 'confirm' => $account->public_id];
+
+    $this->postJson("/v1/admin/accounts/{$staff->public_id}/suspend", $body($staff))->assertStatus(409)->assertExactJson(['errors' => ['You cannot suspend your own account.']]);
+    $this->postJson("/v1/admin/accounts/{$colleague->public_id}/suspend", $body($colleague))->assertStatus(409)->assertExactJson(['errors' => ['A staff account cannot be suspended here: remove it from the staff organization first.']]);
+    $this->postJson("/v1/admin/accounts/{$removed->public_id}/suspend", $body($removed))->assertStatus(409)->assertExactJson(['errors' => ['This account was removed.']]);
+    $this->postJson('/v1/admin/accounts/acct_missing/suspend', ['reason' => 'Chargeback fraud', 'confirm' => 'acct_missing'])->assertStatus(404);
+
+    expect($staff->fresh()->status)->toBe(Account::STATUS_ACTIVE)
+        ->and($colleague->fresh()->status)->toBe(Account::STATUS_ACTIVE)
+        ->and(Event::where('kind', 'account.suspended')->count())->toBe(0);
+});
+
+it('does not suspend when the audit event cannot be recorded, and only from the website session', function () {
+    $dana = Account::factory()->create();
+    $session = Token::issue($dana, 'Website', [Token::SCOPE_ALL], null, null, Token::PREFIX_SESSION);
+    $suspended = Account::factory()->create(['status' => Account::STATUS_SUSPENDED]);
+
+    assertAdminConsoleOnly([
+        "/v1/admin/accounts/{$dana->public_id}/suspend" => ['reason' => 'Chargeback fraud', 'confirm' => $dana->public_id],
+        "/v1/admin/accounts/{$suspended->public_id}/unsuspend" => ['reason' => 'Mistaken identity'],
+    ]);
+
+    actingInAdminConsole();
+    Event::creating(fn () => throw new RuntimeException('The audit log is down.'));
+    $this->postJson("/v1/admin/accounts/{$dana->public_id}/suspend", ['reason' => 'Chargeback fraud', 'confirm' => $dana->public_id])->assertStatus(500);
+    $this->postJson("/v1/admin/accounts/{$suspended->public_id}/unsuspend", ['reason' => 'Mistaken identity'])->assertStatus(500);
+    Event::flushEventListeners();
+
+    expect($dana->fresh()->status)->toBe(Account::STATUS_ACTIVE)
+        ->and($dana->fresh()->meta['suspension'] ?? null)->toBeNull()
+        ->and($session->fresh()->isRevoked())->toBeFalse()
+        ->and($suspended->fresh()->status)->toBe(Account::STATUS_SUSPENDED);
+});

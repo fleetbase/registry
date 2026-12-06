@@ -67,8 +67,10 @@ use Illuminate\Support\Facades\Route;
 | an organization for its owners, admins, publishers and billing members.
 | Admin routes: personal token (or website session) with the `review` scope, member of an
 | `is_staff` organization. Finance (`admin/finance`, refunds) sits behind the same middleware.
-| The admin console (`admin/instances`) reads across every organization and needs the `admin`
-| scope instead, with the same staff membership.
+| The admin console (`admin/instances`, `organizations`, `accounts`, `extensions`, `events`)
+| reads across every organization and needs the `admin` scope instead, with the same staff
+| membership. Its writes (suspend an account, revoke an instance or a token, verify an
+| organization) also need the website session: a personal token cannot make them.
 | Commerce: organization Stripe Connect, payouts and billing take a personal token or the
 | website session; checkout runs from an instance (flbi_) or the website; Stripe posts signed
 | webhooks to `webhooks/stripe` (no session, no CSRF, no token).
@@ -219,6 +221,8 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
 
         // Writes: only from the admin console's website session, each with its audit event.
         Route::middleware('website')->group(function () {
+            Route::post('accounts/{account}/suspend', [AdminAccountController::class, 'suspend'])->name('accounts.suspend');
+            Route::post('accounts/{account}/unsuspend', [AdminAccountController::class, 'unsuspend'])->name('accounts.unsuspend');
             Route::post('instances/{instance}/revoke', [AdminInstanceController::class, 'revoke'])->name('instances.revoke');
             Route::post('instances/{instance}/reinstate', [AdminInstanceController::class, 'reinstate'])->name('instances.reinstate');
             Route::post('organizations/{organization}/verify', [AdminOrganizationController::class, 'verify'])->name('organizations.verify');

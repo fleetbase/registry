@@ -14,7 +14,7 @@ export function tokenScopes(isStaff = false) {
         ...(isStaff
             ? {
                   review: { label: 'Review', description: 'Staff only: review releases and decide on them' },
-                  admin: { label: 'Admin', description: 'Staff only: read the admin console’s data across every organization' },
+                  admin: { label: 'Admin', description: 'Staff only: read the admin console’s data across every organization. Its actions need the website' },
               }
             : {}),
     };

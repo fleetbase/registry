@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import SiteLayout from '../../layouts/SiteLayout';
 import Icon from '../../components/Icon';
 import { StatusChip } from '../../components/Status';
@@ -21,6 +21,7 @@ const TOKEN_STATUSES = {
 /**
  * One account in the admin console: who it is and how to reach them, the organizations it
  * belongs to, its tokens (prefix and last four only) and its history. Opening it is recorded.
+ * Staff suspend the account, lift a suspension and revoke a token from here.
  */
 export default function Account({ account }) {
     const status = accountStatus(account.status);
@@ -28,6 +29,8 @@ export default function Account({ account }) {
     const tokens = account.tokens ?? [];
     const now = new Date();
     const [dialog, setDialog] = useState(null);
+    const me = usePage().props?.auth?.account?.id;
+    const name = account.name ?? account.username ?? 'this account';
 
     return (
         <SiteLayout title={account.name ?? account.username ?? 'Account'} section="admin">
@@ -51,6 +54,19 @@ export default function Account({ account }) {
                             </div>
                             {account.username && <span className="small muted mono">@{account.username}</span>}
                         </div>
+                        {account.status === 'suspended' ? (
+                            <button type="button" className="btn" onClick={() => setDialog({ kind: 'unsuspend' })} data-action="unsuspend">
+                                Lift suspension
+                            </button>
+                        ) : (
+                            account.status !== 'removed' &&
+                            !account.is_staff &&
+                            account.id !== me && (
+                                <button type="button" className="btn btn-danger" onClick={() => setDialog({ kind: 'suspend' })} data-action="suspend">
+                                    Suspend account
+                                </button>
+                            )
+                        )}
                     </div>
 
                     {account.status === 'suspended' && (
@@ -215,6 +231,36 @@ export default function Account({ account }) {
                 </div>
             </div>
 
+            <ActionDialog
+                name="suspend-account"
+                open={dialog?.kind === 'suspend'}
+                onClose={() => setDialog(null)}
+                title={`Suspend ${name}?`}
+                submitLabel="Suspend account"
+                busyLabel="Suspending…"
+                danger
+                reason="required"
+                reasonHelp="Recorded in the account’s history. The person does not see it."
+                confirm={account.id}
+                request={({ reason, confirm }) => api.post(`/admin/accounts/${account.id}/suspend`, { reason, confirm })}
+                success={`${name} is suspended.`}
+            >
+                <p className="ink2">They are signed out everywhere and cannot sign in; their tokens stop working until the suspension is lifted. Their organizations, listings and instances are not changed.</p>
+            </ActionDialog>
+            <ActionDialog
+                name="unsuspend-account"
+                open={dialog?.kind === 'unsuspend'}
+                onClose={() => setDialog(null)}
+                title={`Lift ${name}’s suspension?`}
+                submitLabel="Lift suspension"
+                busyLabel="Lifting…"
+                reason="required"
+                reasonHelp="Recorded in the account’s history."
+                request={({ reason }) => api.post(`/admin/accounts/${account.id}/unsuspend`, { reason })}
+                success={`${name} can sign in again.`}
+            >
+                <p className="ink2">They can sign in again and their tokens work again.</p>
+            </ActionDialog>
             <ActionDialog
                 name="revoke-token"
                 open={dialog?.kind === 'revoke-token'}

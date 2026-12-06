@@ -178,6 +178,8 @@ the same transaction as the change, and fails if the event cannot be recorded. `
 | `POST /v1/admin/tokens/{tok_id}/revoke` `{reason}` | Revoke an account's token or website session: it stops working at once. 409 when it is already revoked. Event `token.revoked_by_staff` about the token's account |
 | `POST /v1/admin/instances/{inst_id}/revoke` `{reason, confirm}` | Revoke an instance: its token stops working and the licence seats it holds are released (`seats_released`). `confirm` is the instance's id. 409 for the Fleetbase Cloud instance, a removed instance and one already revoked. Event `instance.revoked` |
 | `POST /v1/admin/instances/{inst_id}/reinstate` `{reason}` | A revoked instance works again with the token it had, and claims seats again on its next install report. 409 when it is not revoked or was removed. Event `instance.reinstated` |
+| `POST /v1/admin/accounts/{acct_id}/suspend` `{reason, confirm}` | Suspend an account: it cannot sign in, its tokens are refused and its website sessions are revoked (`sessions_revoked`). `confirm` is the account's id. Its organizations, listings and instances are not changed. 409 for the caller's own account, a staff account, a removed account and one already suspended. Event `account.suspended` |
+| `POST /v1/admin/accounts/{acct_id}/unsuspend` `{reason}` | Lift a suspension: the account goes back to the status it had and its personal tokens work again. 409 when it is not suspended. Event `account.unsuspended` |
 
 ## Maintenance mode
 
