@@ -13,6 +13,7 @@ export const ADMIN_TABS = [
     { key: 'accounts', href: '/admin/accounts', label: 'Accounts' },
     { key: 'extensions', href: '/admin/extensions', label: 'Extensions' },
     { key: 'licences', href: '/admin/licences', label: 'Licences' },
+    { key: 'activity', href: '/admin/activity', label: 'Activity' },
 ];
 
 export function AdminTabs({ current }) {
@@ -163,15 +164,20 @@ export function PersonLink({ person, fallback = '—' }) {
 }
 
 /** The latest events about something: what happened, who did it and when. */
-export function History({ events = [], empty, title = 'History' }) {
+export function History({ events = [], empty, title = 'History', subject }) {
     const now = new Date();
 
     return (
         <section className="card" aria-labelledby="h-history" data-history>
-            <div className="card-head">
+            <div className="card-head row between wrapflex" style={{ gap: 12 }}>
                 <h2 id="h-history" className="h3">
                     {title}
                 </h2>
+                {subject && events.length > 0 && (
+                    <Link href={`/admin/activity?subject=${encodeURIComponent(subject)}`} className="small">
+                        All activity
+                    </Link>
+                )}
             </div>
             <div className="card-body">
                 {events.length === 0 ? (

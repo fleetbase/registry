@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Admin\AccountController;
+use App\Http\Controllers\Admin\EventController;
 use App\Http\Controllers\Admin\ExtensionController;
 use App\Http\Controllers\Admin\InstanceController;
 use App\Http\Controllers\Admin\LicenceController;
@@ -155,6 +156,29 @@ class AdminPageController extends WebController
 
         return Inertia::render('Admin/Licences', [
             'licences' => $this->api($request, '/v1/admin/licences', $filters + ['page' => $this->page($request)], LicenceController::class, 'index'),
+            'filters' => $filters,
+        ]);
+    }
+
+    /**
+     * GET /admin/activity[?kind=&subject=&actor=&from=&to=&page=] — the audit log, newest first.
+     */
+    public function activity(Request $request): Response
+    {
+        $this->authorizeStaff($request);
+        $filters = $this->filters($request, ['kind' => 'text', 'subject' => 'text', 'actor' => 'text', 'from' => 'text', 'to' => 'text']);
+
+        if (isset($filters['kind']) && ! preg_match('/^[a-z_]+(\.[a-z_]+)*$/', $filters['kind'])) {
+            unset($filters['kind']);
+        }
+        foreach (['from', 'to'] as $key) {
+            if (isset($filters[$key]) && ! preg_match('/^\d{4}-\d{2}-\d{2}$/', $filters[$key])) {
+                unset($filters[$key]);
+            }
+        }
+
+        return Inertia::render('Admin/Activity', [
+            'events' => $this->api($request, '/v1/admin/events', $filters + ['page' => $this->page($request)], EventController::class, 'index'),
             'filters' => $filters,
         ]);
     }

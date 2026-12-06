@@ -5,6 +5,7 @@ use App\Http\Controllers\Account\GithubController as AccountGithubController;
 use App\Http\Controllers\Account\InstanceCodeController;
 use App\Http\Controllers\Account\TokenController;
 use App\Http\Controllers\Admin\AccountController as AdminAccountController;
+use App\Http\Controllers\Admin\EventController as AdminEventController;
 use App\Http\Controllers\Admin\ExtensionController as AdminExtensionController;
 use App\Http\Controllers\Admin\FacilitatorFeeController;
 use App\Http\Controllers\Admin\FinanceController;
@@ -205,6 +206,7 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
 
     // The admin console: data across every organization, so its own scope rather than `review`.
     Route::prefix('admin')->name('admin.')->middleware(['auth:token,web', 'throttle:api', 'scope:admin', 'staff'])->group(function () {
+        Route::get('events', [AdminEventController::class, 'index'])->name('events.index');
         Route::get('extensions', [AdminExtensionController::class, 'index'])->name('extensions.index');
         Route::get('instances', [AdminInstanceController::class, 'index'])->name('instances.index');
         Route::get('instances/{instance}', [AdminInstanceController::class, 'show'])->name('instances.show');

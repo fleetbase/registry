@@ -40,3 +40,4 @@ a website page (unknown paths render the website's 404).
 | `/admin/accounts`, `/admin/accounts/{acct_id}` | Staff admin console: every account with its email address masked (search by name, username or id; a full email address opens its account), and one account with its address, organizations, tokens (prefix and last four) and history. Opening an account is recorded |
 | `/admin/extensions` | Staff admin console: every listing whatever its status or visibility (search, status, visibility, publisher, featured), with suspend, lift suspension and feature |
 | `/admin/licences` | Staff admin console: every licence (kind, status, one organization, one extension), with revoke (a reason is required) and reinstate |
+| `/admin/activity` | Staff admin console: the audit log (about what, one subject, done by, dates), with who did what to what and the details that are safe to show |

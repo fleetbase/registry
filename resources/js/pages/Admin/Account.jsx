@@ -193,7 +193,7 @@ export default function Account({ account }) {
                         )}
                     </section>
 
-                    <History events={account.events ?? []} empty="Nothing recorded for this account." />
+                    <History events={account.events ?? []} empty="Nothing recorded for this account." subject={account.id} />
 
                     <p className="xs muted">Opening an account is recorded in its history.</p>
                 </div>

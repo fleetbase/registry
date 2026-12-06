@@ -174,9 +174,33 @@ it('shows staff every listing and every licence', function () {
     $this->get('/admin/licences?kind=paid')->assertOk()->assertInertia(fn (Assert $page) => $page->has('licences.data', 0));
 });
 
+it('shows staff the activity and passes the filters through', function () {
+    $dana = Account::factory()->create(['name' => 'Dana Owner']);
+    Event::record('account.login', $dana, $dana, ['via' => 'password', 'token' => 'tok_secret'], '198.51.100.7');
+    Event::record('account.logout', $dana, $dana);
+
+    actingOnWebsite(staffAccount());
+
+    $this->get('/admin/activity?kind=account.login&subject='.$dana->public_id.'&from=2020-01-01&to=soon')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Admin/Activity')
+            ->where('filters', ['kind' => 'account.login', 'subject' => $dana->public_id, 'from' => '2020-01-01'])
+            ->has('events.data', 1)
+            ->where('events.data.0.kind', 'account.login')
+            ->where('events.data.0.subject.label', 'Dana Owner')
+            ->where('events.data.0.detail', ['via' => 'password'])
+            ->missing('events.data.0.ip_address')
+            ->missing('events.data.0.payload'));
+
+    $this->get('/admin/activity?kind=Not+A+Kind')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('filters', [])->where('events.meta.total', 2));
+});
+
 it('keeps the admin console from publishers and signed-out visitors', function () {
     $instance = Instance::factory()->create();
-    $urls = ['/admin/instances', '/admin/instances/'.$instance->public_id, '/admin/organizations', '/admin/organizations/'.$instance->organization->slug, '/admin/accounts', '/admin/accounts/'.Account::factory()->create()->public_id, '/admin/extensions', '/admin/licences'];
+    $urls = ['/admin/instances', '/admin/instances/'.$instance->public_id, '/admin/organizations', '/admin/organizations/'.$instance->organization->slug, '/admin/accounts', '/admin/accounts/'.Account::factory()->create()->public_id, '/admin/extensions', '/admin/licences', '/admin/activity'];
 
     foreach ([...$urls, '/admin'] as $url) {
         $this->get($url)->assertRedirect('/sign-in');

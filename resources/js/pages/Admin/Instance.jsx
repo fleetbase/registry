@@ -173,7 +173,7 @@ export default function Instance({ instance }) {
 
                     <UpgradeCheck instance={instance} />
 
-                    <History events={events} empty="Nothing recorded for this instance." />
+                    <History events={events} empty="Nothing recorded for this instance." subject={instance.id} />
                 </div>
             </div>
         </SiteLayout>
