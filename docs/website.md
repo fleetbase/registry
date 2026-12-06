@@ -36,3 +36,4 @@ a website page (unknown paths render the website's 404).
 | `/studio/payouts/{slug?}` | Payouts: Stripe onboarding and account management (Connect.js), balance, schedule, sales and CSV |
 | `/review`, `/review/publish`, `/review/releases/{id}`, `/review/finance` | Staff review console (finance: fee revenue, refunds, disputes, per-publisher totals, refunds) |
 | `/admin/instances`, `/admin/instances/{inst_id}` | Staff admin console: every registered instance (search, kind, status, organization, not seen for 30 days), and one instance with its installs, licence seats, history and an upgrade check. Read-only; `/admin` redirects to the instances |
+| `/admin/organizations`, `/admin/organizations/{slug}` | Staff admin console: every organization (search, type, verified, publishers, staff), and one organization with its members and their email addresses, its instances, its listings and the licences it holds |

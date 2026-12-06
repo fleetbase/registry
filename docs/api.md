@@ -154,12 +154,15 @@ Personal token with the `review` scope, held by a member of an `is_staff` organi
 
 Personal token with the `admin` scope (not `review`), held by a member of an `is_staff`
 organization. Read-only; reads are not recorded as events. Responses never carry a token, a
-token hash or an email address: people are `{id, name, username}`.
+token hash or a Stripe account id. People are `{id, name, username}`; an email address appears
+only where the table says so.
 
 | Method and path | Purpose |
 | --- | --- |
 | `GET /v1/admin/instances?q=&kind=&status=&organization=&stale=&page=&per_page=` | Every registered instance, most recently seen first and never-seen last, 25 a page (`per_page` up to 100). `q` matches the name, the host or an `inst_` id; `kind` is `cloud` or `self_hosted`; `status` is `active` or `revoked` (a removed instance reads as revoked); `organization` is a slug or `org_` id; `stale=1` keeps instances not seen for 30 days (`meta.stale_after_days`) or never. Each has `id`, `name`, `host`, `kind`, `is_platform` (the Fleetbase Cloud instance), `console_version`, `api_version`, `status`, `organization`, `installs_count` (installed now), `seats_count` (licence seats held), `last_seen_at`, `created_at` |
 | `GET /v1/admin/instances/{inst_id}` | One instance: the list fields plus `registered_by`, `last_seen_ip`, `installs` (the latest attempt per extension: installing, installed or failed, newest first, 100 at most; each with its extension, release version, status, the organization it is for and `error`), `activations` (seats held: licence id, kind, status and organization, extension, release version, `activated_at`) and `events` (the latest 20 about the instance: `kind`, `actor`, `created_at`; no payload, no address) |
+| `GET /v1/admin/organizations?q=&type=&staff=&verified=&publisher=&page=&per_page=` | Every organization, newest first, removed ones included (`removed_at`). `q` matches the name, the slug or an `org_` id; `type` is `personal` or `team`; `staff=1` keeps staff organizations; `verified` is `1` or `0`; `publisher=1` keeps organizations with a listing. Each has `id`, `slug`, `name`, `is_personal`, `is_staff`, `is_verified`, `verified_at`, `payout_status`, `has_stripe_account`, `members_count`, `instances_count`, `extensions_count`, `licences_count` (active licences held), `removed_at`, `created_at` |
+| `GET /v1/admin/organizations/{slug or org_id}` | One organization: the list fields plus `website`, `members` (`id`, `name`, `username`, `email`, account `status`, `role`, `joined_at`), `instances` (as in the instances list), `extensions` (its listings: `id`, `slug`, `name`, `status`, `visibility`, `latest_version`, `installs_count`) and `licences` (held: `id`, `extension`, `kind`, `status`, `seats_used`, `max_activations`, `expires_at`, `created_at`); each list 100 at most |
 
 ## Maintenance mode
 

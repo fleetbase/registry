@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { vi } from 'vitest';
 import Instances from '../../pages/Admin/Instances';
 import Instance from '../../pages/Admin/Instance';
-import { compatAction, eventLabel, isStale, kindLabel, query, versionsLabel } from './instances';
+import { compatAction, eventLabel, isStale, kindLabel, versionsLabel } from './instances';
+import { query } from './Parts';
 
 const { apiGet, get } = vi.hoisted(() => ({ apiGet: vi.fn(), get: vi.fn() }));
 
@@ -196,7 +197,7 @@ describe('instance page', () => {
 
         expect(screen.getByRole('heading', { level: 1, name: 'Acme production' })).toBeInTheDocument();
         expect(screen.getByRole('link', { name: 'Back to instances' })).toHaveAttribute('href', '/admin/instances');
-        expect(within(document.querySelector('[data-fact="organization"]')).getByRole('link', { name: 'Acme Logistics' })).toHaveAttribute('href', '/admin/instances?organization=acme');
+        expect(within(document.querySelector('[data-fact="organization"]')).getByRole('link', { name: 'Acme Logistics' })).toHaveAttribute('href', '/admin/organizations/acme');
         expect(document.querySelector('[data-fact="registered_by"]')).toHaveTextContent('Dana Owner');
         expect(document.querySelector('[data-fact="last_seen_ip"]')).toHaveTextContent('203.0.113.9');
         expect(document.querySelector('[data-stale]')).toBeNull();

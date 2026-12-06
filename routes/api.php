@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\FacilitatorFeeController;
 use App\Http\Controllers\Admin\FinanceController;
 use App\Http\Controllers\Admin\InstanceController as AdminInstanceController;
 use App\Http\Controllers\Admin\LicenceController as AdminLicenceController;
+use App\Http\Controllers\Admin\OrganizationController as AdminOrganizationController;
 use App\Http\Controllers\Admin\ReviewController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordResetController;
@@ -204,6 +205,8 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
     Route::prefix('admin')->name('admin.')->middleware(['auth:token,web', 'throttle:api', 'scope:admin', 'staff'])->group(function () {
         Route::get('instances', [AdminInstanceController::class, 'index'])->name('instances.index');
         Route::get('instances/{instance}', [AdminInstanceController::class, 'show'])->name('instances.show');
+        Route::get('organizations', [AdminOrganizationController::class, 'index'])->name('organizations.index');
+        Route::get('organizations/{organization}', [AdminOrganizationController::class, 'show'])->name('organizations.show');
     });
 
     // Instances authenticate with flbi_ tokens only: never a session or CSRF.

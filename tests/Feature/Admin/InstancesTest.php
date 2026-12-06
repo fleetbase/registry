@@ -12,14 +12,6 @@ use App\Models\Membership;
 use App\Models\Organization;
 use App\Models\Token;
 
-function actingAsAdmin(): Account
-{
-    $staff = staffAccount();
-    actingAsAccount($staff, [Token::SCOPE_ADMIN]);
-
-    return $staff;
-}
-
 it('lists every instance, most recently seen first and never-seen last', function () {
     $acme = Organization::factory()->create(['name' => 'Acme Logistics', 'slug' => 'acme']);
     $globex = Organization::factory()->create(['name' => 'Globex', 'slug' => 'globex']);

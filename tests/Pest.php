@@ -20,6 +20,7 @@ require_once __DIR__.'/Helpers/commerce.php';
 require_once __DIR__.'/Helpers/analytics.php';
 require_once __DIR__.'/Helpers/access.php';
 require_once __DIR__.'/Helpers/cloud.php';
+require_once __DIR__.'/Helpers/admin.php';
 
 pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)

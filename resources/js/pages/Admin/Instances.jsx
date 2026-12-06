@@ -1,12 +1,11 @@
-import { useState } from 'react';
-import { Link, router } from '@inertiajs/react';
+import { Link } from '@inertiajs/react';
 import SiteLayout from '../../layouts/SiteLayout';
 import Icon from '../../components/Icon';
 import { StatusChip } from '../../components/Status';
 import { EmptyState, PageHeader } from '../../components/Ui';
-import { AdminTabs } from '../../components/admin/Parts';
-import { isStale, kindLabel, query, versionsLabel } from '../../components/admin/instances';
-import { plural, timeAgo } from '../../lib/format';
+import { AdminTabs, FilterFlag, FilterSelect, Pager, Total, useAdminList } from '../../components/admin/Parts';
+import { isStale, kindLabel, versionsLabel } from '../../components/admin/instances';
+import { timeAgo } from '../../lib/format';
 import { instanceStatus } from '../../lib/statuses';
 
 /**
@@ -17,23 +16,8 @@ export default function Instances({ instances, filters = {} }) {
     const rows = instances?.data ?? [];
     const meta = instances?.meta ?? {};
     const staleDays = meta.stale_after_days ?? 30;
-    const [search, setSearch] = useState(filters.q ?? '');
-    const filtered = Object.keys(filters).length > 0;
+    const { search, setSearch, visit, onSearch, clear, filtered } = useAdminList('/admin/instances', filters);
     const now = new Date();
-
-    function visit(changes) {
-        router.get('/admin/instances', query({ ...filters, q: search.trim(), page: null, ...changes }), { preserveScroll: true, preserveState: true });
-    }
-
-    function onSearch(event) {
-        event.preventDefault();
-        visit({});
-    }
-
-    function clear() {
-        setSearch('');
-        router.get('/admin/instances');
-    }
 
     return (
         <SiteLayout title="Instances" section="admin">
@@ -46,26 +30,9 @@ export default function Instances({ instances, filters = {} }) {
                             <span className="label">Search</span>
                             <input type="search" className="input" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name, host or inst_ id" data-filter="q" />
                         </label>
-                        <label className="field">
-                            <span className="label">Kind</span>
-                            <select className="select" value={filters.kind ?? ''} onChange={(e) => visit({ kind: e.target.value })} data-filter="kind">
-                                <option value="">Any</option>
-                                <option value="self_hosted">Self-hosted</option>
-                                <option value="cloud">Cloud</option>
-                            </select>
-                        </label>
-                        <label className="field">
-                            <span className="label">Status</span>
-                            <select className="select" value={filters.status ?? ''} onChange={(e) => visit({ status: e.target.value })} data-filter="status">
-                                <option value="">Any</option>
-                                <option value="active">Active</option>
-                                <option value="revoked">Revoked</option>
-                            </select>
-                        </label>
-                        <label className="row" style={{ gap: 8, minHeight: 36 }}>
-                            <input type="checkbox" checked={Boolean(filters.stale)} onChange={(e) => visit({ stale: e.target.checked ? '1' : null })} data-filter="stale" />
-                            <span className="small">Not seen for {staleDays} days</span>
-                        </label>
+                        <FilterSelect label="Kind" name="kind" value={filters.kind} onChange={(kind) => visit({ kind })} options={[['self_hosted', 'Self-hosted'], ['cloud', 'Cloud']]} />
+                        <FilterSelect label="Status" name="status" value={filters.status} onChange={(status) => visit({ status })} options={[['active', 'Active'], ['revoked', 'Revoked']]} />
+                        <FilterFlag label={`Not seen for ${staleDays} days`} name="stale" checked={filters.stale} onChange={(stale) => visit({ stale })} />
                         <button type="submit" className="btn">
                             Search
                         </button>
@@ -126,27 +93,10 @@ export default function Instances({ instances, filters = {} }) {
                                 </table>
                             </div>
                         )}
-                        {meta.last_page > 1 && (
-                            <div className="card-body row between">
-                                <button type="button" className="btn btn-sm" disabled={meta.current_page <= 1} onClick={() => visit({ page: meta.current_page - 1 })} data-page="previous">
-                                    Previous
-                                </button>
-                                <span className="small muted">
-                                    Page {meta.current_page} of {meta.last_page}
-                                </span>
-                                <button type="button" className="btn btn-sm" disabled={meta.current_page >= meta.last_page} onClick={() => visit({ page: meta.current_page + 1 })} data-page="next">
-                                    Next
-                                </button>
-                            </div>
-                        )}
+                        <Pager meta={meta} onPage={(page) => visit({ page })} />
                     </section>
 
-                    {meta.total > 0 && (
-                        <p className="small muted" data-total>
-                            {plural(meta.total, 'instance')}
-                            {filtered ? (meta.total === 1 ? ' matches' : ' match') : ' registered'}.
-                        </p>
-                    )}
+                    <Total meta={meta} noun="instance" filtered={filtered} rest=" registered" />
                 </div>
             </div>
         </SiteLayout>

@@ -62,6 +62,8 @@ Route::middleware('auth:web')->group(function () {
     Route::redirect('admin', '/admin/instances')->name('admin');
     Route::get('admin/instances', [AdminPageController::class, 'instances'])->name('admin.instances');
     Route::get('admin/instances/{instance}', [AdminPageController::class, 'instance'])->name('admin.instance');
+    Route::get('admin/organizations', [AdminPageController::class, 'organizations'])->name('admin.organizations');
+    Route::get('admin/organizations/{organization}', [AdminPageController::class, 'organization'])->name('admin.organization');
 });
 
 // Everything else is a 404: an Inertia page on the website, the JSON envelope under /v1 (any

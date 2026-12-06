@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Admin\InstanceController;
+use App\Http\Controllers\Admin\OrganizationController;
 use App\Models\Account;
 use App\Models\Instance;
 use Illuminate\Http\Request;
@@ -11,7 +12,7 @@ use Inertia\Response;
 
 /**
  * Fleetbase staff admin console: what is registered with the registry, across every organization.
- * Read-only so far: the instances and one instance. Props come from the /v1/admin controllers.
+ * Props come from the /v1/admin controllers; writes go from the browser to /v1/admin.
  */
 class AdminPageController extends WebController
 {
@@ -22,29 +23,16 @@ class AdminPageController extends WebController
     public function instances(Request $request): Response
     {
         $this->authorizeStaff($request);
-        $filters = $this->only($request, ['q', 'kind', 'status', 'organization', 'stale']);
-
-        if (! in_array($filters['kind'] ?? null, Instance::KINDS, true)) {
-            unset($filters['kind']);
-        }
-        if (! in_array($filters['status'] ?? null, [Instance::STATUS_ACTIVE, Instance::STATUS_REVOKED], true)) {
-            unset($filters['status']);
-        }
-        foreach (['q', 'organization'] as $key) {
-            if (isset($filters[$key]) && (! is_string($filters[$key]) || mb_strlen($filters[$key]) > 191)) {
-                unset($filters[$key]);
-            }
-        }
-        if (($filters['stale'] ?? null) === '1' || ($filters['stale'] ?? null) === 'true') {
-            $filters['stale'] = '1';
-        } else {
-            unset($filters['stale']);
-        }
-
-        $page = max(1, (int) $request->query('page', 1));
+        $filters = $this->filters($request, [
+            'q' => 'text',
+            'kind' => Instance::KINDS,
+            'status' => [Instance::STATUS_ACTIVE, Instance::STATUS_REVOKED],
+            'organization' => 'text',
+            'stale' => 'flag',
+        ]);
 
         return Inertia::render('Admin/Instances', [
-            'instances' => $this->api($request, '/v1/admin/instances', $filters + ['page' => $page], InstanceController::class, 'index'),
+            'instances' => $this->api($request, '/v1/admin/instances', $filters + ['page' => $this->page($request)], InstanceController::class, 'index'),
             'filters' => $filters,
         ]);
     }
@@ -60,6 +48,80 @@ class AdminPageController extends WebController
         abort_if(isset($data['errors']), 404);
 
         return Inertia::render('Admin/Instance', ['instance' => $data]);
+    }
+
+    /**
+     * GET /admin/organizations[?q=&type=&staff=&verified=&publisher=&page=] — every organization,
+     * newest first.
+     */
+    public function organizations(Request $request): Response
+    {
+        $this->authorizeStaff($request);
+        $filters = $this->filters($request, [
+            'q' => 'text',
+            'type' => ['personal', 'team'],
+            'staff' => 'flag',
+            'verified' => ['1', '0'],
+            'publisher' => 'flag',
+        ]);
+
+        return Inertia::render('Admin/Organizations', [
+            'organizations' => $this->api($request, '/v1/admin/organizations', $filters + ['page' => $this->page($request)], OrganizationController::class, 'index'),
+            'filters' => $filters,
+        ]);
+    }
+
+    /**
+     * GET /admin/organizations/{organization} — one organization by slug or `org_` id.
+     */
+    public function organization(Request $request, string $organization): Response
+    {
+        $this->authorizeStaff($request);
+        $data = $this->api($request, "/v1/admin/organizations/{$organization}", [], OrganizationController::class, 'show', ['organization' => $organization]);
+
+        abort_if(isset($data['errors']), 404);
+
+        return Inertia::render('Admin/Organization', ['organization' => $data]);
+    }
+
+    /**
+     * The filters a list page passes on, in the order of `$rules`. A rule is `text` (a string of
+     * 191 characters at most), `flag` (`1` or `true`, kept as `1`) or the list of values allowed.
+     * Anything else is dropped rather than shown as an error.
+     *
+     * @param  array<string, string|list<string>>  $rules
+     * @return array<string, string>
+     */
+    protected function filters(Request $request, array $rules): array
+    {
+        $filters = [];
+
+        foreach ($rules as $key => $rule) {
+            $value = $request->query($key);
+
+            if (! is_string($value) || $value === '') {
+                continue;
+            }
+
+            if ($rule === 'text') {
+                if (mb_strlen($value) <= 191) {
+                    $filters[$key] = $value;
+                }
+            } elseif ($rule === 'flag') {
+                if ($value === '1' || $value === 'true') {
+                    $filters[$key] = '1';
+                }
+            } elseif (in_array($value, $rule, true)) {
+                $filters[$key] = $value;
+            }
+        }
+
+        return $filters;
+    }
+
+    protected function page(Request $request): int
+    {
+        return max(1, (int) $request->query('page', 1));
     }
 
     protected function authorizeStaff(Request $request): void

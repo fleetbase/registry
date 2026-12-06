@@ -68,9 +68,47 @@ it('shows staff one instance with its installs', function () {
     $this->get('/admin/instances/inst_missing')->assertNotFound();
 });
 
+it('shows staff the organizations and one organization', function () {
+    $acme = Organization::factory()->verified()->create(['name' => 'Acme Logistics', 'slug' => 'acme']);
+    $owner = Account::factory()->create(['name' => 'Dana Owner']);
+    $owner->organizations()->attach($acme->uuid, ['role' => 'owner']);
+    Instance::factory()->for($acme)->create(['name' => 'Acme production']);
+    Organization::factory()->personal()->create(['slug' => 'dana']);
+
+    actingOnWebsite(staffAccount());
+
+    $this->get('/admin/organizations?type=team&verified=1&staff=yes&q=Acme')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Admin/Organizations')
+            ->where('filters', ['q' => 'Acme', 'type' => 'team', 'verified' => '1'])
+            ->has('organizations.data', 1)
+            ->where('organizations.data.0.slug', 'acme')
+            ->where('organizations.data.0.members_count', 1)
+            ->missing('organizations.data.0.members'));
+
+    $this->get('/admin/organizations?type=guild')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('filters', [])->where('organizations.meta.total', 3));
+
+    $this->get('/admin/organizations/acme')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Admin/Organization')
+            ->where('organization.id', $acme->public_id)
+            ->where('organization.members.0.name', 'Dana Owner')
+            ->where('organization.members.0.email', $owner->email)
+            ->where('organization.instances.0.name', 'Acme production')
+            ->has('organization.extensions', 0)
+            ->has('organization.licences', 0)
+            ->missing('organization.stripe_connect_id'));
+
+    $this->get('/admin/organizations/nobody')->assertNotFound();
+});
+
 it('keeps the admin console from publishers and signed-out visitors', function () {
     $instance = Instance::factory()->create();
-    $urls = ['/admin/instances', '/admin/instances/'.$instance->public_id];
+    $urls = ['/admin/instances', '/admin/instances/'.$instance->public_id, '/admin/organizations', '/admin/organizations/'.$instance->organization->slug];
 
     foreach ([...$urls, '/admin'] as $url) {
         $this->get($url)->assertRedirect('/sign-in');

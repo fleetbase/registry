@@ -2,11 +2,6 @@ import { humanize, toDate } from '../../lib/format';
 
 const DAY = 24 * 60 * 60 * 1000;
 
-/** Drop empty values from a query. */
-export function query(values) {
-    return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== '' && value !== null && value !== undefined && value !== false));
-}
-
 /** `Fleetbase Cloud` for the platform instance, else `Cloud` or `Self-hosted`. */
 export function kindLabel(instance) {
     if (instance?.is_platform) {

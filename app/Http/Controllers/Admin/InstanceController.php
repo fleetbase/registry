@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\ListsForStaff;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\AdminInstanceResource;
 use App\Models\Event;
@@ -22,6 +23,8 @@ use Illuminate\Validation\Rule;
  */
 class InstanceController extends Controller
 {
+    use ListsForStaff;
+
     public const PER_PAGE = 25;
 
     /** An instance that has not called for this many days (or never has) is stale. */
@@ -55,12 +58,7 @@ class InstanceController extends Controller
                 'installs' => fn (Builder $q) => $q->where('status', Install::STATUS_INSTALLED),
                 'activations' => fn (Builder $q) => $q->whereNull('deactivated_at'),
             ])
-            ->when($request->filled('q'), function (Builder $q) use ($request) {
-                $term = trim((string) $request->input('q'));
-                // `!` escapes the wildcards, so `my_host` and `50%` match as typed.
-                $like = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $term).'%';
-                $q->where(fn (Builder $w) => $w->whereRaw("name like ? escape '!'", [$like])->orWhereRaw("host like ? escape '!'", [$like])->orWhere('public_id', $term));
-            })
+            ->when($request->filled('q'), fn (Builder $q) => $this->search($q, (string) $request->input('q'), ['name', 'host']))
             ->when($request->input('kind'), fn (Builder $q, $kind) => $q->where('kind', $kind))
             ->when($request->input('status') === Instance::STATUS_ACTIVE, fn (Builder $q) => $q->where('status', Instance::STATUS_ACTIVE)->whereNull('deleted_at'))
             ->when($request->input('status') === Instance::STATUS_REVOKED, fn (Builder $q) => $q->where(fn (Builder $w) => $w->where('status', Instance::STATUS_REVOKED)->orWhereNotNull('deleted_at')))
@@ -70,18 +68,9 @@ class InstanceController extends Controller
             ->orderByDesc('last_seen_at')
             ->orderByDesc('created_at')
             ->orderByDesc('id')
-            ->paginate((int) $request->input('per_page', self::PER_PAGE));
+            ->paginate($this->perPage($request, self::PER_PAGE));
 
-        return response()->json([
-            'data' => AdminInstanceResource::collection($page->getCollection())->resolve($request),
-            'meta' => [
-                'current_page' => $page->currentPage(),
-                'last_page' => $page->lastPage(),
-                'per_page' => $page->perPage(),
-                'total' => $page->total(),
-                'stale_after_days' => self::STALE_AFTER_DAYS,
-            ],
-        ]);
+        return $this->paged($page, AdminInstanceResource::collection($page->getCollection())->resolve($request), ['stale_after_days' => self::STALE_AFTER_DAYS]);
     }
 
     /**

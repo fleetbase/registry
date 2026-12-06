@@ -4,7 +4,7 @@ import SiteLayout from '../../layouts/SiteLayout';
 import Icon from '../../components/Icon';
 import { StatusChip } from '../../components/Status';
 import { Note } from '../../components/Ui';
-import { Fact } from '../../components/admin/Parts';
+import { Fact, OrganizationLink } from '../../components/admin/Parts';
 import { compatAction, eventLabel, isStale, kindLabel } from '../../components/admin/instances';
 import { api } from '../../lib/api';
 import { dateTime, plural, shortDate, timeAgo } from '../../lib/format';
@@ -54,7 +54,7 @@ export default function Instance({ instance }) {
                     <section className="card card-pad" aria-label="Details">
                         <dl className="grid4" style={{ margin: 0, rowGap: 16 }}>
                             <Fact label="Organization" data-fact="organization">
-                                {organization ? <Link href={`/admin/instances?organization=${encodeURIComponent(organization.slug)}`}>{organization.name}</Link> : '—'}
+                                <OrganizationLink organization={organization} />
                             </Fact>
                             <Fact label="Registered by" data-fact="registered_by">
                                 {instance.registered_by?.name ?? instance.registered_by?.username ?? '—'}
