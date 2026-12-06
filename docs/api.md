@@ -143,7 +143,7 @@ Personal token with the `review` scope, held by a member of an `is_staff` organi
 | `GET /v1/admin/review-items` | The review requirements R1 to R6 (`registry.review.items`); approve and reject accept only these codes |
 | `GET /v1/admin/facilitator-fees` | The fee in effect (`current_rate_bps`), the configured default, and every scheduled fee, newest first |
 | `GET`/`POST /v1/admin/extensions/{slug}/access`, `PATCH`/`DELETE …/access/{grant}` | Access grants on any listing, as in the [publisher API](#publisher-api) |
-| `GET /v1/admin/licences?organization=&extension=&status=&kind=` | Licences (100 newest) with organization, purchase and seats in use |
+| `GET /v1/admin/licences?organization=&extension=&status=&kind=&page=&per_page=` | Licences, newest first, with organization, purchase and seats in use. `kind` is `free`, `paid` or `grant`. Without `page`: a plain list of the 100 newest. With `page`: `{data, meta}`, 25 a page (`per_page` up to 100) |
 | `POST /v1/admin/licences/{id}/revoke` | Required `reason`. New installs and updates stop; running instances keep their seat |
 | `POST /v1/admin/licences/{id}/reinstate` | Optional `reason`. For a won dispute or a mistaken revoke |
 | `PATCH /v1/admin/licences/{id}` | `max_activations`: seats, at least the seats in use |
@@ -166,6 +166,7 @@ are not recorded as events, except opening one account.
 | `GET /v1/admin/accounts?q=&status=&staff=&page=&per_page=` | Every account, newest first. `q` matches the name, the username, the GitHub login or an `acct_` id, never the email address; `status` is `active`, `pending_verification`, `suspended` or `removed`; `staff=1` keeps staff. Each has `id`, `name`, `username`, `email` (masked: `d•••@a•••.com`), `email_verified`, `status`, `is_staff`, `organizations_count`, `last_login_at`, `created_at` |
 | `POST /v1/admin/accounts/lookup` `{email}` | The `id` of the account with exactly this email address, or 404. A POST so the address stays out of URLs and logs |
 | `GET /v1/admin/accounts/{acct_id}` | One account: the list fields with `email` in full, plus `email_verified_at`, `github_login`, `timezone`, `last_login_ip`, `removed_at`, `suspension` (`reason`, `by`, `at` while suspended), `organizations` (each with `role` and `joined_at`), `tokens` (personal tokens and website sessions, 100 at most: `id`, `name`, `masked`, `kind`, `scopes`, `organization`, `status`, `expires_at`, `last_used_at`, `last_used_ip`, `revoked_at`, `created_at`) and `events` (the latest 30 about or by the account: `kind`, `actor`, `created_at`). Records `admin.account_viewed` with the staff member as actor, once per staff member and account in 15 minutes |
+| `GET /v1/admin/extensions?q=&status=&visibility=&organization=&featured=&page=&per_page=` | Every listing whatever its status or visibility, newest first, removed ones included. `q` matches the name, the slug or an `ext_` id; `organization` is a slug or `org_` id; `featured=1` keeps featured listings. Each has `id`, `slug`, `name`, `status`, `visibility`, `is_featured`, `is_paid`, `organization`, `latest_version`, `installs_count` (installed now), `licences_count` (active), `suspension_reason`, `published_at`, `removed_at`, `created_at`. Suspending, lifting and featuring are the review routes above |
 
 ## Maintenance mode
 

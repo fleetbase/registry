@@ -64,6 +64,8 @@ Route::middleware('auth:web')->group(function () {
     Route::get('admin/instances/{instance}', [AdminPageController::class, 'instance'])->name('admin.instance');
     Route::get('admin/accounts', [AdminPageController::class, 'accounts'])->name('admin.accounts');
     Route::get('admin/accounts/{account}', [AdminPageController::class, 'account'])->name('admin.account');
+    Route::get('admin/extensions', [AdminPageController::class, 'extensions'])->name('admin.extensions');
+    Route::get('admin/licences', [AdminPageController::class, 'licences'])->name('admin.licences');
     Route::get('admin/organizations', [AdminPageController::class, 'organizations'])->name('admin.organizations');
     Route::get('admin/organizations/{organization}', [AdminPageController::class, 'organization'])->name('admin.organization');
 });

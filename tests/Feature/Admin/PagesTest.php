@@ -141,9 +141,42 @@ it('shows staff the accounts with masked addresses, and one account in full', fu
     $this->get('/admin/accounts/acct_missing')->assertNotFound();
 });
 
+it('shows staff every listing and every licence', function () {
+    $acme = Organization::factory()->create(['name' => 'Acme Logistics', 'slug' => 'acme']);
+    $draft = Extension::factory()->for($acme)->create(['name' => 'Label Printer', 'slug' => 'label-printer', 'status' => Extension::STATUS_DRAFT, 'visibility' => Extension::VISIBILITY_PRIVATE]);
+    $live = Extension::factory()->published()->create(['slug' => 'route-optimizer']);
+    $licence = accessGrant($live, $acme);
+
+    actingOnWebsite(staffAccount());
+
+    $this->get('/admin/extensions?status=draft&visibility=secret&organization=acme')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Admin/Extensions')
+            ->where('filters', ['status' => 'draft', 'organization' => 'acme'])
+            ->has('extensions.data', 1)
+            ->where('extensions.data.0.id', $draft->public_id)
+            ->where('extensions.data.0.visibility', 'private'));
+
+    $this->get('/admin/extensions')->assertOk()->assertInertia(fn (Assert $page) => $page->where('extensions.meta.total', 2));
+
+    $this->get('/admin/licences?kind=grant&status=paused&organization=acme')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Admin/Licences')
+            ->where('filters', ['organization' => 'acme', 'kind' => 'grant'])
+            ->where('licences.meta.total', 1)
+            ->where('licences.data.0.id', $licence->public_id)
+            ->where('licences.data.0.extension.slug', 'route-optimizer')
+            ->where('licences.data.0.organization.slug', 'acme')
+            ->where('licences.data.0.seats_used', 0));
+
+    $this->get('/admin/licences?kind=paid')->assertOk()->assertInertia(fn (Assert $page) => $page->has('licences.data', 0));
+});
+
 it('keeps the admin console from publishers and signed-out visitors', function () {
     $instance = Instance::factory()->create();
-    $urls = ['/admin/instances', '/admin/instances/'.$instance->public_id, '/admin/organizations', '/admin/organizations/'.$instance->organization->slug, '/admin/accounts', '/admin/accounts/'.Account::factory()->create()->public_id];
+    $urls = ['/admin/instances', '/admin/instances/'.$instance->public_id, '/admin/organizations', '/admin/organizations/'.$instance->organization->slug, '/admin/accounts', '/admin/accounts/'.Account::factory()->create()->public_id, '/admin/extensions', '/admin/licences'];
 
     foreach ([...$urls, '/admin'] as $url) {
         $this->get($url)->assertRedirect('/sign-in');

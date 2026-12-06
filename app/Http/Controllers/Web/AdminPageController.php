@@ -3,10 +3,14 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Admin\AccountController;
+use App\Http\Controllers\Admin\ExtensionController;
 use App\Http\Controllers\Admin\InstanceController;
+use App\Http\Controllers\Admin\LicenceController;
 use App\Http\Controllers\Admin\OrganizationController;
 use App\Models\Account;
+use App\Models\Extension;
 use App\Models\Instance;
+use App\Models\Licence;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -112,6 +116,47 @@ class AdminPageController extends WebController
         abort_if(isset($data['errors']), 404);
 
         return Inertia::render('Admin/Account', ['account' => $data]);
+    }
+
+    /**
+     * GET /admin/extensions[?q=&status=&visibility=&organization=&featured=&page=] — every
+     * listing, whatever its status or visibility, newest first.
+     */
+    public function extensions(Request $request): Response
+    {
+        $this->authorizeStaff($request);
+        $filters = $this->filters($request, [
+            'q' => 'text',
+            'status' => Extension::STATUSES,
+            'visibility' => Extension::VISIBILITIES,
+            'organization' => 'text',
+            'featured' => 'flag',
+        ]);
+
+        return Inertia::render('Admin/Extensions', [
+            'extensions' => $this->api($request, '/v1/admin/extensions', $filters + ['page' => $this->page($request)], ExtensionController::class, 'index'),
+            'filters' => $filters,
+        ]);
+    }
+
+    /**
+     * GET /admin/licences[?organization=&extension=&status=&kind=&page=] — every licence, newest
+     * first.
+     */
+    public function licences(Request $request): Response
+    {
+        $this->authorizeStaff($request);
+        $filters = $this->filters($request, [
+            'organization' => 'text',
+            'extension' => 'text',
+            'status' => [Licence::STATUS_ACTIVE, Licence::STATUS_REVOKED],
+            'kind' => Licence::KINDS,
+        ]);
+
+        return Inertia::render('Admin/Licences', [
+            'licences' => $this->api($request, '/v1/admin/licences', $filters + ['page' => $this->page($request)], LicenceController::class, 'index'),
+            'filters' => $filters,
+        ]);
     }
 
     /**

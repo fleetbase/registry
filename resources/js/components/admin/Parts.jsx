@@ -11,6 +11,8 @@ export const ADMIN_TABS = [
     { key: 'instances', href: '/admin/instances', label: 'Instances' },
     { key: 'organizations', href: '/admin/organizations', label: 'Organizations' },
     { key: 'accounts', href: '/admin/accounts', label: 'Accounts' },
+    { key: 'extensions', href: '/admin/extensions', label: 'Extensions' },
+    { key: 'licences', href: '/admin/licences', label: 'Licences' },
 ];
 
 export function AdminTabs({ current }) {
