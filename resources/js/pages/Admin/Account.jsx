@@ -1,9 +1,12 @@
+import { useState } from 'react';
 import { Link } from '@inertiajs/react';
 import SiteLayout from '../../layouts/SiteLayout';
 import Icon from '../../components/Icon';
 import { StatusChip } from '../../components/Status';
 import { Note } from '../../components/Ui';
+import { ActionDialog } from '../../components/admin/Actions';
 import { Fact, History } from '../../components/admin/Parts';
+import { api } from '../../lib/api';
 import { dateTime, plural, shortDate } from '../../lib/format';
 import { ROLES, accountStatus } from '../../lib/statuses';
 
@@ -24,6 +27,7 @@ export default function Account({ account }) {
     const organizations = account.organizations ?? [];
     const tokens = account.tokens ?? [];
     const now = new Date();
+    const [dialog, setDialog] = useState(null);
 
     return (
         <SiteLayout title={account.name ?? account.username ?? 'Account'} section="admin">
@@ -150,6 +154,9 @@ export default function Account({ account }) {
                                             <th scope="col">Scopes</th>
                                             <th scope="col">Status</th>
                                             <th scope="col">Last used</th>
+                                            <th scope="col">
+                                                <span className="sr-only">Actions</span>
+                                            </th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -184,6 +191,15 @@ export default function Account({ account }) {
                                                             {token.last_used_ip && <span className="xs muted mono">{token.last_used_ip}</span>}
                                                         </div>
                                                     </td>
+                                                    <td>
+                                                        {token.status === 'active' && (
+                                                            <div className="row" style={{ justifyContent: 'flex-end' }}>
+                                                                <button type="button" className="btn btn-sm btn-danger" onClick={() => setDialog({ kind: 'revoke-token', token })} data-action="revoke-token">
+                                                                    Revoke
+                                                                </button>
+                                                            </div>
+                                                        )}
+                                                    </td>
                                                 </tr>
                                             );
                                         })}
@@ -198,6 +214,24 @@ export default function Account({ account }) {
                     <p className="xs muted">Opening an account is recorded in its history.</p>
                 </div>
             </div>
+
+            <ActionDialog
+                name="revoke-token"
+                open={dialog?.kind === 'revoke-token'}
+                onClose={() => setDialog(null)}
+                title={`Revoke ${dialog?.token?.kind === 'session' ? 'this session' : 'this token'}?`}
+                submitLabel={dialog?.token?.kind === 'session' ? 'Revoke session' : 'Revoke token'}
+                busyLabel="Revoking…"
+                danger
+                reason="required"
+                reasonHelp="Recorded in the account’s history."
+                request={({ reason }) => api.post(`/admin/tokens/${dialog.token.id}/revoke`, { reason })}
+                success={dialog?.token?.kind === 'session' ? 'The session is revoked.' : 'The token is revoked.'}
+            >
+                <p className="ink2">
+                    <span className="mono">{dialog?.token?.masked}</span> {dialog?.token?.kind === 'session' ? 'is signed out at once.' : 'stops working at once. It cannot be brought back: the account creates a new one.'}
+                </p>
+            </ActionDialog>
         </SiteLayout>
     );
 }

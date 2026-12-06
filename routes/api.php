@@ -13,6 +13,7 @@ use App\Http\Controllers\Admin\InstanceController as AdminInstanceController;
 use App\Http\Controllers\Admin\LicenceController as AdminLicenceController;
 use App\Http\Controllers\Admin\OrganizationController as AdminOrganizationController;
 use App\Http\Controllers\Admin\ReviewController;
+use App\Http\Controllers\Admin\TokenController as AdminTokenController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\SessionController;
@@ -215,6 +216,15 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
         Route::get('accounts/{account}', [AdminAccountController::class, 'show'])->name('accounts.show');
         Route::get('organizations', [AdminOrganizationController::class, 'index'])->name('organizations.index');
         Route::get('organizations/{organization}', [AdminOrganizationController::class, 'show'])->name('organizations.show');
+
+        // Writes: only from the admin console's website session, each with its audit event.
+        Route::middleware('website')->group(function () {
+            Route::post('instances/{instance}/revoke', [AdminInstanceController::class, 'revoke'])->name('instances.revoke');
+            Route::post('instances/{instance}/reinstate', [AdminInstanceController::class, 'reinstate'])->name('instances.reinstate');
+            Route::post('organizations/{organization}/verify', [AdminOrganizationController::class, 'verify'])->name('organizations.verify');
+            Route::post('organizations/{organization}/unverify', [AdminOrganizationController::class, 'unverify'])->name('organizations.unverify');
+            Route::post('tokens/{token}/revoke', [AdminTokenController::class, 'revoke'])->name('tokens.revoke');
+        });
     });
 
     // Instances authenticate with flbi_ tokens only: never a session or CSRF.

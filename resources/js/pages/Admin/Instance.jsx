@@ -4,6 +4,7 @@ import SiteLayout from '../../layouts/SiteLayout';
 import Icon from '../../components/Icon';
 import { StatusChip } from '../../components/Status';
 import { Note } from '../../components/Ui';
+import { ActionDialog } from '../../components/admin/Actions';
 import { Fact, History, OrganizationLink, PersonLink } from '../../components/admin/Parts';
 import { compatAction, isStale, kindLabel } from '../../components/admin/instances';
 import { api } from '../../lib/api';
@@ -13,7 +14,8 @@ import { installStatus, instanceStatus } from '../../lib/statuses';
 /**
  * One instance in the admin console: who it belongs to, its versions and when it last called,
  * the extensions installed on it, the licence seats it holds, its history, and a check of
- * whether its extensions would work on another Fleetbase version. Read-only.
+ * whether its extensions would work on another Fleetbase version. Staff revoke an instance (and
+ * reinstate a revoked one) from here.
  */
 export default function Instance({ instance }) {
     const status = instanceStatus(instance.status);
@@ -22,6 +24,7 @@ export default function Instance({ instance }) {
     const activations = instance.activations ?? [];
     const events = instance.events ?? [];
     const now = new Date();
+    const [dialog, setDialog] = useState(null);
 
     return (
         <SiteLayout title={instance.name} section="admin">
@@ -41,9 +44,20 @@ export default function Instance({ instance }) {
                             </div>
                             <span className="small muted mono">{instance.host ?? 'No host'}</span>
                         </div>
+                        {!instance.is_platform &&
+                            !instance.removed_at &&
+                            (instance.status === 'active' ? (
+                                <button type="button" className="btn btn-danger" onClick={() => setDialog('revoke')} data-action="revoke">
+                                    Revoke instance
+                                </button>
+                            ) : (
+                                <button type="button" className="btn" onClick={() => setDialog('reinstate')} data-action="reinstate">
+                                    Reinstate
+                                </button>
+                            ))}
                     </div>
 
-                    {instance.status !== 'active' && <Note tone="info">This instance is revoked: its token no longer works, so it cannot install, update or check licences.</Note>}
+                    {instance.status !== 'active' && <Note tone="info">{instance.removed_at ? 'This instance was removed: to come back it has to connect to the registry again.' : 'This instance is revoked: its token no longer works, so it cannot install, update or check licences.'}</Note>}
                     {isStale(instance, 30, now) && (
                         <Note tone="you" data-stale>
                             {instance.last_seen_at ? `This instance last called the registry ${timeAgo(instance.last_seen_at, now)}.` : 'This instance has never called the registry since it registered.'}
@@ -176,6 +190,40 @@ export default function Instance({ instance }) {
                     <History events={events} empty="Nothing recorded for this instance." subject={instance.id} />
                 </div>
             </div>
+
+            <ActionDialog
+                name="revoke-instance"
+                open={dialog === 'revoke'}
+                onClose={() => setDialog(null)}
+                title={`Revoke ${instance.name}?`}
+                submitLabel="Revoke instance"
+                busyLabel="Revoking…"
+                danger
+                reason="required"
+                reasonHelp="Recorded in the instance’s history."
+                confirm={instance.id}
+                request={({ reason, confirm }) => api.post(`/admin/instances/${instance.id}/revoke`, { reason, confirm })}
+                success={(result) => `${instance.name} is revoked. ${plural(result?.seats_released ?? 0, 'licence seat')} released.`}
+            >
+                <p className="ink2">
+                    Its token stops working at once: it can no longer install, update or check licences. {activations.length > 0 ? `The ${plural(activations.length, 'licence seat')} it holds ${activations.length === 1 ? 'is' : 'are'} released.` : 'It holds no licence seats.'} Extensions already
+                    installed on it keep running.
+                </p>
+            </ActionDialog>
+            <ActionDialog
+                name="reinstate-instance"
+                open={dialog === 'reinstate'}
+                onClose={() => setDialog(null)}
+                title={`Reinstate ${instance.name}?`}
+                submitLabel="Reinstate instance"
+                busyLabel="Reinstating…"
+                reason="required"
+                reasonHelp="Recorded in the instance’s history."
+                request={({ reason }) => api.post(`/admin/instances/${instance.id}/reinstate`, { reason })}
+                success={`${instance.name} is active again.`}
+            >
+                <p className="ink2">The token it had works again, and it claims licence seats again the next time it reports an install. If that token may have leaked, have the organization connect the instance again instead.</p>
+            </ActionDialog>
         </SiteLayout>
     );
 }

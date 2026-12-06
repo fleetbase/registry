@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\ActsAsStaff;
 use App\Http\Controllers\Admin\Concerns\ListsForStaff;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\AdminOrganizationResource;
@@ -9,10 +10,13 @@ use App\Models\Install;
 use App\Models\Instance;
 use App\Models\Licence;
 use App\Models\Organization;
+use App\Support\CatalogCache;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * Fleetbase staff's view of the organizations in the registry: every publisher and buyer, and
@@ -21,6 +25,7 @@ use Illuminate\Validation\Rule;
  */
 class OrganizationController extends Controller
 {
+    use ActsAsStaff;
     use ListsForStaff;
 
     /** The most members, instances, extensions and licences one organization's page lists. */
@@ -111,6 +116,64 @@ class OrganizationController extends Controller
             ->get();
 
         return response()->json(AdminOrganizationResource::detailed($found, $members, $instances, $extensions, $licences)->resolve($request));
+    }
+
+    /**
+     * POST /v1/admin/organizations/{slug or id}/verify [{reason}] — mark the organization as
+     * verified: its listings carry the verified mark in the catalog. Recorded as
+     * `organization.verified`.
+     */
+    public function verify(Request $request, string $organization): JsonResponse
+    {
+        $data = $request->validate(['reason' => ['nullable', 'string', 'max:500']]);
+        $found = $this->active($organization);
+
+        if ($found->isVerified()) {
+            throw new ConflictHttpException('This organization is already verified.');
+        }
+
+        $this->act($request, 'organization.verified', $found, array_filter(['reason' => $data['reason'] ?? null]), fn () => $found->forceFill(['verified_at' => now()])->save());
+        CatalogCache::flush();
+
+        return $this->verification($found);
+    }
+
+    /**
+     * POST /v1/admin/organizations/{slug or id}/unverify {reason} — take the verified mark away.
+     * Recorded as `organization.unverified`.
+     */
+    public function unverify(Request $request, string $organization): JsonResponse
+    {
+        $data = $request->validate(['reason' => self::REASON]);
+        $found = $this->active($organization);
+
+        if (! $found->isVerified()) {
+            throw new ConflictHttpException('This organization is not verified.');
+        }
+
+        $this->act($request, 'organization.unverified', $found, ['reason' => $data['reason']], fn () => $found->forceFill(['verified_at' => null])->save());
+        CatalogCache::flush();
+
+        return $this->verification($found);
+    }
+
+    /**
+     * The organization an action changes: not a removed one.
+     */
+    protected function active(string $identifier): Organization
+    {
+        $found = static::find($identifier) ?? throw new NotFoundHttpException('Organization not found.');
+
+        if ($found->trashed()) {
+            throw new ConflictHttpException('This organization was removed.');
+        }
+
+        return $found;
+    }
+
+    protected function verification(Organization $organization): JsonResponse
+    {
+        return response()->json(['id' => $organization->public_id, 'is_verified' => $organization->isVerified(), 'verified_at' => $organization->verified_at]);
     }
 
     /**

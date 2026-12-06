@@ -157,6 +157,11 @@ organization. Responses never carry a token, a token hash, a password or a Strip
 People are `{id, name, username}`; an email address appears only where the table says so. Reads
 are not recorded as events, except opening one account.
 
+The writes (`POST`) are for the admin console itself: they need the website session of a staff
+member, and a personal token is answered 403 whatever its scopes. Each writes its audit event in
+the same transaction as the change, and fails if the event cannot be recorded. `reason` is 3 to
+500 characters.
+
 | Method and path | Purpose |
 | --- | --- |
 | `GET /v1/admin/instances?q=&kind=&status=&organization=&stale=&page=&per_page=` | Every registered instance, most recently seen first and never-seen last, 25 a page (`per_page` up to 100). `q` matches the name, the host or an `inst_` id; `kind` is `cloud` or `self_hosted`; `status` is `active` or `revoked` (a removed instance reads as revoked); `organization` is a slug or `org_` id; `stale=1` keeps instances not seen for 30 days (`meta.stale_after_days`) or never. Each has `id`, `name`, `host`, `kind`, `is_platform` (the Fleetbase Cloud instance), `console_version`, `api_version`, `status`, `organization`, `installs_count` (installed now), `seats_count` (licence seats held), `last_seen_at`, `created_at` |
@@ -168,6 +173,11 @@ are not recorded as events, except opening one account.
 | `GET /v1/admin/accounts/{acct_id}` | One account: the list fields with `email` in full, plus `email_verified_at`, `github_login`, `timezone`, `last_login_ip`, `removed_at`, `suspension` (`reason`, `by`, `at` while suspended), `organizations` (each with `role` and `joined_at`), `tokens` (personal tokens and website sessions, 100 at most: `id`, `name`, `masked`, `kind`, `scopes`, `organization`, `status`, `expires_at`, `last_used_at`, `last_used_ip`, `revoked_at`, `created_at`) and `events` (the latest 30 about or by the account: `kind`, `actor`, `created_at`). Records `admin.account_viewed` with the staff member as actor, once per staff member and account in 15 minutes |
 | `GET /v1/admin/extensions?q=&status=&visibility=&organization=&featured=&page=&per_page=` | Every listing whatever its status or visibility, newest first, removed ones included. `q` matches the name, the slug or an `ext_` id; `organization` is a slug or `org_` id; `featured=1` keeps featured listings. Each has `id`, `slug`, `name`, `status`, `visibility`, `is_featured`, `is_paid`, `organization`, `latest_version`, `installs_count` (installed now), `licences_count` (active), `suspension_reason`, `published_at`, `removed_at`, `created_at`. Suspending, lifting and featuring are the review routes above |
 | `GET /v1/admin/events?kind=&subject=&actor=&from=&to=&page=&per_page=` | The audit log, newest first, 50 a page. `kind` is a whole kind (`account.login`) or its first part (`account`); `subject` is the public id of an account, organization, instance, extension, release, licence, token or purchase; `actor` is an `acct_` id; `from` and `to` are dates, inclusive. Each has `id`, `kind`, `actor`, `created_at`, `subject` (`type`: the id's prefix, `id`, `label`, `slug`; null for other subjects) and `detail`: of the payload only `reason`, `via`, `scopes`, `fields`, `role`, `version`, `status`, `from`, `to`, `was`, `kind` and `source`, text cut at 300 characters. Never an IP address, an email address, a code or a payment id |
+| `POST /v1/admin/organizations/{slug or org_id}/verify` `{reason?}` | Mark the organization as verified: its listings carry the verified mark in the catalog. 409 when it already is. Event `organization.verified` |
+| `POST /v1/admin/organizations/{slug or org_id}/unverify` `{reason}` | Take the verified mark away. 409 when it is not verified. Event `organization.unverified` |
+| `POST /v1/admin/tokens/{tok_id}/revoke` `{reason}` | Revoke an account's token or website session: it stops working at once. 409 when it is already revoked. Event `token.revoked_by_staff` about the token's account |
+| `POST /v1/admin/instances/{inst_id}/revoke` `{reason, confirm}` | Revoke an instance: its token stops working and the licence seats it holds are released (`seats_released`). `confirm` is the instance's id. 409 for the Fleetbase Cloud instance, a removed instance and one already revoked. Event `instance.revoked` |
+| `POST /v1/admin/instances/{inst_id}/reinstate` `{reason}` | A revoked instance works again with the token it had, and claims seats again on its next install report. 409 when it is not revoked or was removed. Event `instance.reinstated` |
 
 ## Maintenance mode
 

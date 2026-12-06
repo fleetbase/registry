@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Account;
+use App\Models\Event;
 use App\Models\Token;
 
 /**
@@ -43,4 +44,51 @@ function assertAdminOnly(array $urls): void
     }
 
     $test->flushHeaders();
+}
+
+/**
+ * Sign in to the admin console as a staff member: the website session its writes need.
+ */
+function actingInAdminConsole(?Account $staff = null): Account
+{
+    $staff ??= staffAccount();
+    actingOnWebsite($staff);
+    // JSON requests send the session cookie, as the browser does.
+    test()->withCredentials();
+
+    return $staff;
+}
+
+/**
+ * Assert that the admin console's writes turn away a personal token (whatever its scopes),
+ * publishers and signed-out visitors, and that nothing was recorded.
+ *
+ * @param  array<string, array<string, mixed>>  $posts  URL => body
+ */
+function assertAdminConsoleOnly(array $posts): void
+{
+    $test = test();
+    $events = Event::count();
+
+    foreach ($posts as $url => $body) {
+        $test->postJson($url, $body)->assertStatus(401);
+    }
+
+    // Staff with every scope, but a personal token: not the website session.
+    actingAsAccount(staffAccount(), [Token::SCOPE_ALL]);
+    foreach ($posts as $url => $body) {
+        $test->postJson($url, $body)->assertStatus(403)->assertExactJson(['errors' => ['Do this in the admin console, signed in on the website: a token cannot.']]);
+    }
+
+    // The website session of someone who is not staff.
+    $test->flushHeaders();
+    [$publisher] = publisher();
+    actingOnWebsite($publisher);
+    $test->withCredentials();
+    foreach ($posts as $url => $body) {
+        $test->postJson($url, $body)->assertStatus(403)->assertExactJson(['errors' => ['Only Fleetbase staff can do this.']]);
+    }
+
+    $test->flushHeaders();
+    expect(Event::count())->toBe($events);
 }

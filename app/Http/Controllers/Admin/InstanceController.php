@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\ActsAsStaff;
 use App\Http\Controllers\Admin\Concerns\ListsForStaff;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\AdminInstanceResource;
@@ -14,15 +15,19 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * Fleetbase staff's view of the instances registered with the registry: every one with its
  * organization, host, versions and when it last called, and one instance with what is installed
- * on it and the licence seats it holds. Read-only. Needs a token (or website session) with the
- * `admin` scope and a membership in an `is_staff` organization.
+ * on it and the licence seats it holds; staff also revoke and reinstate one. Needs a token (or
+ * website session) with the `admin` scope and a membership in an `is_staff` organization; the
+ * writes need the website session.
  */
 class InstanceController extends Controller
 {
+    use ActsAsStaff;
     use ListsForStaff;
 
     public const PER_PAGE = 25;
@@ -126,5 +131,73 @@ class InstanceController extends Controller
             ->get();
 
         return response()->json(AdminInstanceResource::detailed($found, $installs, $activations, $events)->resolve($request));
+    }
+
+    /**
+     * POST /v1/admin/instances/{id}/revoke {reason, confirm} — the instance's token stops
+     * working and the licence seats it holds are released. `confirm` is the instance's id. The
+     * Fleetbase Cloud instance cannot be revoked here. Recorded as `instance.revoked`.
+     */
+    public function revoke(Request $request, string $instance): JsonResponse
+    {
+        $found = $this->registered($instance);
+        $data = $request->validate([
+            'reason' => self::REASON,
+            'confirm' => ['required', 'string', Rule::in([$found->public_id])],
+        ], ['confirm.in' => 'Type the instance id to confirm.']);
+
+        if ($found->isPlatform()) {
+            throw new ConflictHttpException('The Fleetbase Cloud instance serves every cloud company and cannot be revoked here.');
+        }
+
+        if ($found->status !== Instance::STATUS_ACTIVE) {
+            throw new ConflictHttpException('This instance is already revoked.');
+        }
+
+        $released = 0;
+        $this->act($request, 'instance.revoked', $found, ['reason' => $data['reason']], function () use ($found, &$released) {
+            $found->forceFill(['status' => Instance::STATUS_REVOKED])->save();
+            $released = LicenceActivation::query()
+                ->where('instance_uuid', $found->uuid)
+                ->whereNull('deactivated_at')
+                ->update(['deactivated_at' => now(), 'updated_at' => now()]);
+
+            return ['seats_released' => $released];
+        });
+
+        return response()->json(['id' => $found->public_id, 'status' => $found->status, 'seats_released' => $released]);
+    }
+
+    /**
+     * POST /v1/admin/instances/{id}/reinstate {reason} — a revoked instance works again with the
+     * token it had; it claims licence seats again on its next install report. Recorded as
+     * `instance.reinstated`.
+     */
+    public function reinstate(Request $request, string $instance): JsonResponse
+    {
+        $found = $this->registered($instance);
+        $data = $request->validate(['reason' => self::REASON]);
+
+        if ($found->status === Instance::STATUS_ACTIVE) {
+            throw new ConflictHttpException('This instance is not revoked.');
+        }
+
+        $this->act($request, 'instance.reinstated', $found, ['reason' => $data['reason']], fn () => $found->forceFill(['status' => Instance::STATUS_ACTIVE])->save());
+
+        return response()->json(['id' => $found->public_id, 'status' => $found->status, 'seats_released' => 0]);
+    }
+
+    /**
+     * The instance an action changes: not a removed one, which has to register again.
+     */
+    protected function registered(string $id): Instance
+    {
+        $found = Instance::withTrashed()->where('public_id', $id)->first() ?? throw new NotFoundHttpException('Instance not found.');
+
+        if ($found->trashed()) {
+            throw new ConflictHttpException('This instance was removed; it has to register again.');
+        }
+
+        return $found;
     }
 }

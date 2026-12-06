@@ -64,6 +64,8 @@ class AdminInstanceResource extends FleetbaseResource
 
         return $data + [
             'last_seen_ip' => $instance->meta['last_seen_ip'] ?? null,
+            // A removed instance cannot be reinstated: it has to register again.
+            'removed_at' => $instance->deleted_at,
             'registered_by' => AdminRefs::person($instance->relationLoaded('registeredBy') ? $instance->registeredBy : null),
             'installs' => collect($this->detail['installs'])->map(fn (Install $install) => [
                 'id' => $install->uuid,

@@ -1,9 +1,12 @@
+import { useState } from 'react';
 import { Link } from '@inertiajs/react';
 import SiteLayout from '../../layouts/SiteLayout';
 import Icon from '../../components/Icon';
 import { ListingStatus, StatusChip, VisibilityChip } from '../../components/Status';
 import { Note } from '../../components/Ui';
+import { ActionDialog } from '../../components/admin/Actions';
 import { Fact, OrganizationFlags, PersonLink } from '../../components/admin/Parts';
+import { api } from '../../lib/api';
 import { kindLabel, versionsLabel } from '../../components/admin/instances';
 import { plural, shortDate, timeAgo } from '../../lib/format';
 import { LICENCE_KINDS, ROLES, accountStatus, instanceStatus, licenceStatus, payoutStatus } from '../../lib/statuses';
@@ -19,6 +22,7 @@ export default function Organization({ organization }) {
     const licences = organization.licences ?? [];
     const payouts = payoutStatus(organization.payout_status);
     const now = new Date();
+    const [dialog, setDialog] = useState(null);
 
     return (
         <SiteLayout title={organization.name} section="admin">
@@ -36,6 +40,16 @@ export default function Organization({ organization }) {
                             </div>
                             <span className="small muted mono">{organization.slug}</span>
                         </div>
+                        {!organization.removed_at &&
+                            (organization.is_verified ? (
+                                <button type="button" className="btn" onClick={() => setDialog('unverify')} data-action="unverify">
+                                    Remove verification
+                                </button>
+                            ) : (
+                                <button type="button" className="btn btn-primary" onClick={() => setDialog('verify')} data-action="verify">
+                                    Verify
+                                </button>
+                            ))}
                     </div>
 
                     {organization.removed_at && <Note tone="info">This organization was removed on {shortDate(organization.removed_at)}.</Note>}
@@ -213,6 +227,36 @@ export default function Organization({ organization }) {
                     </Section>
                 </div>
             </div>
+
+            <ActionDialog
+                name="verify-organization"
+                open={dialog === 'verify'}
+                onClose={() => setDialog(null)}
+                title={`Verify ${organization.name}?`}
+                submitLabel="Verify organization"
+                busyLabel="Verifying…"
+                reason="optional"
+                reasonLabel="What was checked"
+                request={({ reason }) => api.post(`/admin/organizations/${organization.id}/verify`, reason ? { reason } : {})}
+                success={`${organization.name} is verified.`}
+            >
+                <p className="ink2">Its listings carry the verified mark in the catalog: Fleetbase has checked who this publisher is.</p>
+            </ActionDialog>
+            <ActionDialog
+                name="unverify-organization"
+                open={dialog === 'unverify'}
+                onClose={() => setDialog(null)}
+                title={`Remove ${organization.name}’s verification?`}
+                submitLabel="Remove verification"
+                busyLabel="Removing…"
+                danger
+                reason="required"
+                reasonHelp="Recorded with the action. The organization does not see it."
+                request={({ reason }) => api.post(`/admin/organizations/${organization.id}/unverify`, { reason })}
+                success={`${organization.name} is no longer verified.`}
+            >
+                <p className="ink2">Its listings lose the verified mark in the catalog. Nothing else changes.</p>
+            </ActionDialog>
         </SiteLayout>
     );
 }
