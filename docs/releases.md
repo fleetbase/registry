@@ -64,7 +64,9 @@ release row locked. Other moves answer 409.
 On submit, the review policy decides. A human review is required for an extension's first
 release and when, compared with the last published (or yanked) release, the package names,
 the price (model, amount, currency; snapshotted on each release at publish) or the manifest's
-`permissions` changed, or the listing is not published. The reasons are stored in
+`permissions` changed, or the listing is not published. The first public release after the
+listing was [transferred](api.md#transferring-an-extension) to another organization is reviewed
+too (`ownership`). The reasons are stored in
 `release.meta.review_policy` and returned as `review.reasons`. Otherwise the release is
 approved by `system` and published straight away.
 
