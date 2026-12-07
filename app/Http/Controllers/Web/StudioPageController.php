@@ -11,6 +11,7 @@ use App\Http\Controllers\Publisher\AccessController;
 use App\Http\Controllers\Publisher\ExtensionController;
 use App\Http\Controllers\Publisher\ReleaseController;
 use App\Http\Controllers\Publisher\StatsController;
+use App\Http\Controllers\Publisher\TransferController;
 use App\Http\Controllers\Publisher\TrustedPublisherController;
 use App\Models\Membership;
 use App\Models\Release;
@@ -40,6 +41,8 @@ class StudioPageController extends WebController
         return Inertia::render('Studio/Index', [
             'extensions' => $this->api($request, '/v1/publisher/extensions', [], ExtensionController::class, 'index'),
             'organization' => $request->query('org'),
+            // Listings offered to (and by) the organizations the account owns or administers.
+            'transfers' => $this->api($request, '/v1/publisher/transfers', [], TransferController::class, 'index'),
         ]);
     }
 
@@ -119,12 +122,14 @@ class StudioPageController extends WebController
             'extension' => $listing['extension'],
             'releases' => $details,
             'truncated' => count($listing['releases']) > 20,
+            // Past changes of owner.
+            'transfers' => $this->transfers($request, $slug)['history'] ?? [],
         ]);
     }
 
     /**
-     * GET /studio/{slug}/access — visibility, the organizations granted access and trusted
-     * publishers. Owners and admins only: other publishing roles see why instead of an error.
+     * GET /studio/{slug}/access — visibility, the organizations granted access, trusted
+     * publishers and the listing's transfer. Owners and admins only: other publishing roles see why instead of an error.
      */
     public function access(Request $request, string $slug): Response
     {
@@ -137,6 +142,7 @@ class StudioPageController extends WebController
                 'extension' => $extension,
                 'access' => null,
                 'trusted_publishers' => [],
+                'transfer' => null,
                 'forbidden' => $e->getMessage(),
             ]);
         }
@@ -145,6 +151,7 @@ class StudioPageController extends WebController
             'extension' => $extension,
             'access' => $access,
             'trusted_publishers' => fn () => $this->api($request, "/v1/publisher/extensions/{$slug}/trusted-publishers", [], TrustedPublisherController::class, 'index', ['slug' => $slug]),
+            'transfer' => fn () => $this->transfers($request, $slug),
             'forbidden' => null,
         ]);
     }
@@ -228,6 +235,16 @@ class StudioPageController extends WebController
             'extension' => $this->api($request, "/v1/publisher/extensions/{$slug}", [], ExtensionController::class, 'show', ['slug' => $slug]),
             'releases' => $this->api($request, "/v1/publisher/extensions/{$slug}/releases", [], ReleaseController::class, 'index', ['slug' => $slug]),
         ];
+    }
+
+    /**
+     * The listing's open transfer offer, what blocks a transfer, and its past changes of owner.
+     *
+     * @return array{pending: ?array, blockers: list<string>, can_manage: bool, history: list<array>}
+     */
+    protected function transfers(Request $request, string $slug): array
+    {
+        return $this->api($request, "/v1/publisher/extensions/{$slug}/transfers", [], TransferController::class, 'forExtension', ['slug' => $slug]);
     }
 
     protected function categories(Request $request): array

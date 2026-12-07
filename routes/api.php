@@ -36,6 +36,7 @@ use App\Http\Controllers\Publisher\ExtensionController as PublisherExtensionCont
 use App\Http\Controllers\Publisher\ListingMediaController;
 use App\Http\Controllers\Publisher\ReleaseController as PublisherReleaseController;
 use App\Http\Controllers\Publisher\StatsController as PublisherStatsController;
+use App\Http\Controllers\Publisher\TransferController;
 use App\Http\Controllers\Publisher\TrustedPublisherController;
 use App\Http\Controllers\Purchase\CheckoutController;
 use App\Http\Controllers\Webhook\StripeWebhookController;
@@ -61,7 +62,10 @@ use Illuminate\Support\Facades\Route;
 | Staff read any instance's pre-upgrade compatibility at `admin/instances/{id}/compatibility`.
 | Publisher routes: personal token (or website session) with the `publish` scope and the
 | owner, admin or publisher role in the listing's organization (access grants, visibility and
-| trusted publishers: owner or admin). A trusted publishing token (`flbt_`, from
+| trusted publishers: owner or admin). Transfers of a listing to another organization are
+| offered by an owner or admin of its organization and accepted by one of the receiving
+| organization (`transfers/{id}/accept`); staff offer or transfer any listing under `admin`.
+| A trusted publishing token (`flbt_`, from
 | `auth/oidc/github`) reaches only its extension's release routes (TokenGuard::TRUSTED_ROUTES). That includes a listing's
 | analytics (`extensions/{slug}/stats`); `organizations/{slug}/stats` sums every listing of
 | an organization for its owners, admins, publishers and billing members.
@@ -173,6 +177,13 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
         Route::get('extensions/{slug}/trusted-publishers', [TrustedPublisherController::class, 'index'])->name('extensions.trusted-publishers.index');
         Route::post('extensions/{slug}/trusted-publishers', [TrustedPublisherController::class, 'store'])->name('extensions.trusted-publishers.store');
         Route::delete('extensions/{slug}/trusted-publishers/{id}', [TrustedPublisherController::class, 'destroy'])->name('extensions.trusted-publishers.destroy');
+        Route::get('extensions/{slug}/transfers', [TransferController::class, 'forExtension'])->name('extensions.transfers.index');
+        Route::post('extensions/{slug}/transfer', [TransferController::class, 'store'])->name('extensions.transfer.store');
+        Route::delete('extensions/{slug}/transfer', [TransferController::class, 'destroy'])->name('extensions.transfer.destroy');
+        Route::get('transfers', [TransferController::class, 'index'])->name('transfers.index');
+        Route::get('transfers/{transfer}', [TransferController::class, 'show'])->name('transfers.show');
+        Route::post('transfers/{transfer}/accept', [TransferController::class, 'accept'])->name('transfers.accept');
+        Route::post('transfers/{transfer}/decline', [TransferController::class, 'decline'])->name('transfers.decline');
         Route::post('releases/{release}/withdraw', [PublisherReleaseController::class, 'withdraw'])->name('releases.withdraw');
         Route::post('releases/{release}/yank', [PublisherReleaseController::class, 'yank'])->name('releases.yank');
         Route::patch('releases/{release}', [PublisherReleaseController::class, 'update'])->name('releases.update');
@@ -194,6 +205,9 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
         Route::post('extensions/{slug}/access', [AccessController::class, 'store'])->name('extensions.access.store');
         Route::patch('extensions/{slug}/access/{grant}', [AccessController::class, 'update'])->name('extensions.access.update');
         Route::delete('extensions/{slug}/access/{grant}', [AccessController::class, 'destroy'])->name('extensions.access.destroy');
+        Route::get('extensions/{slug}/transfers', [TransferController::class, 'forExtension'])->name('extensions.transfers.index');
+        Route::post('extensions/{slug}/transfer', [TransferController::class, 'store'])->middleware('maintenance')->name('extensions.transfer.store');
+        Route::delete('extensions/{slug}/transfer', [TransferController::class, 'destroy'])->name('extensions.transfer.destroy');
         Route::get('licences', [AdminLicenceController::class, 'index'])->name('licences.index');
         Route::post('licences/{licence}/revoke', [AdminLicenceController::class, 'revoke'])->name('licences.revoke');
         Route::post('licences/{licence}/reinstate', [AdminLicenceController::class, 'reinstate'])->name('licences.reinstate');

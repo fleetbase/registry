@@ -9,14 +9,16 @@ import { EmptyState, Note } from '../../components/Ui';
 import { ListingTabs, StudioHeader } from '../../components/studio/StudioChrome';
 import GrantsSection from '../../components/studio/GrantsSection';
 import TrustedPublishersSection from '../../components/studio/TrustedPublishersSection';
+import TransferSection from '../../components/studio/TransferSection';
 import { hasReleased } from '../../components/studio/access';
 import { api } from '../../lib/api';
 
 /**
  * Who can see, install and publish a listing (owners and admins): its visibility, the
- * organizations granted access, and the GitHub workflows trusted to publish it.
+ * organizations granted access, the GitHub workflows trusted to publish it, and its transfer to
+ * another organization.
  */
-export default function StudioAccess({ extension, access = null, trusted_publishers: trustedPublishers = [], forbidden = null }) {
+export default function StudioAccess({ extension, access = null, trusted_publishers: trustedPublishers = [], transfer = null, forbidden = null }) {
     const visibility = access?.visibility ?? extension.visibility ?? 'public';
     const pending = access ? access.pending_visibility : (extension.pending_visibility ?? null);
 
@@ -40,7 +42,7 @@ export default function StudioAccess({ extension, access = null, trusted_publish
                                     </Link>
                                 }
                             >
-                                Visibility, access grants and trusted publishing for {extension.name} are managed by the owners and admins of {extension.organization?.name ?? 'its organization'}. Ask one of them to make the change.
+                                Visibility, access grants, trusted publishing and transfers for {extension.name} are managed by the owners and admins of {extension.organization?.name ?? 'its organization'}. Ask one of them to make the change.
                             </EmptyState>
                         </div>
                     ) : (
@@ -48,6 +50,7 @@ export default function StudioAccess({ extension, access = null, trusted_publish
                             <VisibilitySection extension={extension} visibility={visibility} pending={pending} />
                             <GrantsSection extension={extension} grants={access?.grants ?? []} visibility={visibility} />
                             <TrustedPublishersSection extension={extension} publishers={trustedPublishers ?? []} />
+                            <TransferSection extension={extension} transfer={transfer} />
                         </>
                     )}
                 </div>

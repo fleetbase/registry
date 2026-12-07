@@ -190,6 +190,34 @@ class Extension extends Model
         return $this->hasMany(TrustedPublisher::class, 'extension_uuid', 'uuid');
     }
 
+    public function transfers(): HasMany
+    {
+        return $this->hasMany(ExtensionTransfer::class, 'extension_uuid', 'uuid');
+    }
+
+    /**
+     * Package kinds (`npm`, `composer`) whose namespace did not come with the listing when it
+     * changed owner (`meta.guest_packages`): the names keep working, but they give the owner no
+     * right to new names under that namespace. See `App\Releases\PackageNamespaces`.
+     *
+     * @return list<string>
+     */
+    public function guestPackageKinds(): array
+    {
+        $kinds = $this->meta['guest_packages'] ?? [];
+
+        return is_array($kinds) ? array_values(array_intersect(ExtensionPackage::KINDS, $kinds)) : [];
+    }
+
+    /**
+     * Whether the listing changed owner and no human-reviewed release has been published since
+     * (`meta.review_after_transfer`): the next public release goes to review.
+     */
+    public function awaitsReviewAfterTransfer(): bool
+    {
+        return (bool) ($this->meta['review_after_transfer'] ?? false);
+    }
+
     /**
      * Listings for discovery: the catalog list, search, publisher pages, category counts.
      * A private listing is reached by slug, or in a list that asks for it, through

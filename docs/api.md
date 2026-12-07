@@ -123,6 +123,41 @@ releases answer 404.
 | `DELETE /v1/publisher/extensions/{slug}/access/{grant}` | Revoke (optional `reason`): the next request is refused and the grant's seats are released |
 | `GET /v1/publisher/access/organizations/{organization}` | Find an organization to grant to: `{id, slug, name, instances}`; `instances` only for staff and the organization's members, else null |
 | `GET`/`POST /v1/publisher/extensions/{slug}/trusted-publishers`, `DELETE …/{id}` | Owners and admins: GitHub Actions workflows allowed to publish (see [Trusted publishing](trusted-publishing.md)). `repository` (`owner/repo`), `workflow` (file name), optional `environment`, `refs` (patterns such as `refs/tags/v*`). Deleting revokes the tokens it issued |
+| `GET /v1/publisher/extensions/{slug}/transfers` | `{pending, blockers, can_manage, history}`: the open transfer offer (owners and admins), why the listing cannot be transferred right now, and its past changes of owner |
+| `POST /v1/publisher/extensions/{slug}/transfer` | Owners and admins: offer the listing to another organization. `organization` (slug or id), optional `keep_access` (the previous owner receives a grant) and `note`. 201 with the offer; 422 with the reasons under `extension` or `organization`; 409 while another offer is open. See [Transferring an extension](#transferring-an-extension) |
+| `DELETE /v1/publisher/extensions/{slug}/transfer` | Owners and admins: cancel the open offer |
+| `GET /v1/publisher/transfers?status=pending\|all` | Offers to and from the organizations the caller owns or administers, each with `direction` (`incoming`, `outgoing`), `can_accept` and `can_cancel`. `GET …/transfers/{id}` is one offer |
+| `POST /v1/publisher/transfers/{id}/accept` | Owners and admins of the receiving organization: the listing moves. Optional `keep_trusted_publishers` (default false: they are removed). 409 when the offer is no longer open; 422 when a rule no longer holds |
+| `POST /v1/publisher/transfers/{id}/decline` | Owners and admins of the receiving organization. Optional `reason` |
+
+### Transferring an extension
+
+A listing, with its releases, moves to another organization in two steps: an owner or admin of
+its organization offers it, and an owner or admin of the receiving organization accepts. The
+receiver's owners and admins are emailed the offer; both sides are emailed when it completes. An
+offer stays open for 14 days (`REGISTRY_TRANSFER_OFFER_DAYS`) and a listing has one open offer at
+a time. Every rule is checked when the offer is made and again when it is accepted.
+
+Not transferable: a suspended listing (staff only); a listing with a paid price, a sale or a
+checkout in progress; a listing with a reserved package name (`@fleetbase/*`, `fleetbase/*`)
+unless the receiver is a staff organization.
+
+On acceptance:
+
+- The owner changes. The slug, public id, package names, releases and other organizations'
+  licences and grants stay, so installs keep working.
+- A package namespace comes with the listing only when the new owner could claim it itself (its
+  slug, a namespace staff granted, or one it already publishes under). Otherwise the previous
+  owner keeps the namespace and the new owner cannot add new names under it; the offer shows this
+  per package as `namespace_moves`.
+- The new owner's access grant, if it had one, becomes its own licence and keeps its seats.
+- The previous owner keeps no access unless the offer set `keep_access`.
+- Trusted publishers are removed, or, with `keep_trusted_publishers`, kept and published as the
+  accepting account. Publish tokens they issued are revoked either way.
+- The listing's next public release goes to review (reason `ownership`).
+
+Recorded as `extension.transfer_offered`, `extension.transferred`, `extension.transfer_declined`,
+`extension.transfer_cancelled` and `extension.transfer_expired`.
 
 ## Admin API
 
@@ -143,6 +178,7 @@ Personal token with the `review` scope, held by a member of an `is_staff` organi
 | `GET /v1/admin/review-items` | The review requirements R1 to R6 (`registry.review.items`); approve and reject accept only these codes |
 | `GET /v1/admin/facilitator-fees` | The fee in effect (`current_rate_bps`), the configured default, and every scheduled fee, newest first |
 | `GET`/`POST /v1/admin/extensions/{slug}/access`, `PATCH`/`DELETE …/access/{grant}` | Access grants on any listing, as in the [publisher API](#publisher-api) |
+| `GET /v1/admin/extensions/{slug}/transfers`, `POST`/`DELETE /v1/admin/extensions/{slug}/transfer` | Transfer any listing (suspended ones too), as in the [publisher API](#transferring-an-extension). `POST` with `immediate: true` and a `reason` moves the listing at once, without the receiving organization accepting; its trusted publishers are removed |
 | `GET /v1/admin/licences?organization=&extension=&status=&kind=&page=&per_page=` | Licences, newest first, with organization, purchase and seats in use. `kind` is `free`, `paid` or `grant`. Without `page`: a plain list of the 100 newest. With `page`: `{data, meta}`, 25 a page (`per_page` up to 100) |
 | `POST /v1/admin/licences/{id}/revoke` | Required `reason`. New installs and updates stop; running instances keep their seat |
 | `POST /v1/admin/licences/{id}/reinstate` | Optional `reason`. For a won dispute or a mistaken revoke |
