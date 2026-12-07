@@ -99,3 +99,50 @@ export function payoutStatus(status) {
 export function purchaseStatus(status) {
     return PURCHASE_STATUSES[status] ?? { tone: 'idle', icon: 'minus', label: status };
 }
+
+/** A registered instance's status (staff admin console). */
+export const INSTANCE_STATUSES = {
+    active: { tone: 'ok', icon: 'check', label: 'Active' },
+    revoked: { tone: 'idle', icon: 'ban', label: 'Revoked' },
+};
+
+/** One install of an extension on an instance, as the instance reported it. */
+export const INSTALL_STATUSES = {
+    installed: { tone: 'ok', icon: 'check', label: 'Installed' },
+    installing: { tone: 'wait', icon: 'spinner', label: 'Installing' },
+    failed: { tone: 'fail', icon: 'x', label: 'Failed' },
+    uninstalled: { tone: 'idle', icon: 'minus', label: 'Uninstalled' },
+};
+
+export function instanceStatus(status) {
+    return INSTANCE_STATUSES[status] ?? { tone: 'idle', icon: 'minus', label: status ?? 'Unknown' };
+}
+
+export function installStatus(status) {
+    return INSTALL_STATUSES[status] ?? { tone: 'idle', icon: 'minus', label: status ?? 'Unknown' };
+}
+
+/** A licence's status, and how it was got (staff admin console). */
+export const LICENCE_STATUSES = {
+    active: { tone: 'ok', icon: 'check', label: 'Active' },
+    revoked: { tone: 'idle', icon: 'ban', label: 'Revoked' },
+    expired: { tone: 'idle', icon: 'clock', label: 'Expired' },
+};
+
+export const LICENCE_KINDS = { free: 'Free', paid: 'Paid', grant: 'Access grant' };
+
+export function licenceStatus(status) {
+    return LICENCE_STATUSES[status] ?? { tone: 'idle', icon: 'minus', label: status ?? 'Unknown' };
+}
+
+/** An account's status (staff admin console). */
+export const ACCOUNT_STATUSES = {
+    active: { tone: 'ok', icon: 'check', label: 'Active' },
+    pending_verification: { tone: 'you', icon: 'clock', label: 'Email not verified' },
+    suspended: { tone: 'fail', icon: 'ban', label: 'Suspended' },
+    removed: { tone: 'idle', icon: 'minus', label: 'Removed' },
+};
+
+export function accountStatus(status) {
+    return ACCOUNT_STATUSES[status] ?? { tone: 'idle', icon: 'minus', label: status ?? 'Unknown' };
+}

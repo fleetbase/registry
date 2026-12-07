@@ -30,7 +30,7 @@ it('validates scopes, lifetime and organization membership', function () {
     $account = Account::factory()->create();
     actingAsAccount($account);
 
-    $invalid = $this->postJson('/v1/account/tokens', ['name' => 'x', 'scopes' => ['admin']])->assertStatus(422);
+    $invalid = $this->postJson('/v1/account/tokens', ['name' => 'x', 'scopes' => ['superuser']])->assertStatus(422);
     expect($invalid->json('fields'))->toHaveKey('scopes.0');
 
     $this->postJson('/v1/account/tokens', ['name' => 'x', 'scopes' => ['read'], 'expires_in_days' => 400])
