@@ -4,10 +4,16 @@ use App\Http\Controllers\Account\AccountController;
 use App\Http\Controllers\Account\GithubController as AccountGithubController;
 use App\Http\Controllers\Account\InstanceCodeController;
 use App\Http\Controllers\Account\TokenController;
+use App\Http\Controllers\Admin\AccountController as AdminAccountController;
+use App\Http\Controllers\Admin\EventController as AdminEventController;
+use App\Http\Controllers\Admin\ExtensionController as AdminExtensionController;
 use App\Http\Controllers\Admin\FacilitatorFeeController;
 use App\Http\Controllers\Admin\FinanceController;
+use App\Http\Controllers\Admin\InstanceController as AdminInstanceController;
 use App\Http\Controllers\Admin\LicenceController as AdminLicenceController;
+use App\Http\Controllers\Admin\OrganizationController as AdminOrganizationController;
 use App\Http\Controllers\Admin\ReviewController;
+use App\Http\Controllers\Admin\TokenController as AdminTokenController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\SessionController;
@@ -30,6 +36,7 @@ use App\Http\Controllers\Publisher\ExtensionController as PublisherExtensionCont
 use App\Http\Controllers\Publisher\ListingMediaController;
 use App\Http\Controllers\Publisher\ReleaseController as PublisherReleaseController;
 use App\Http\Controllers\Publisher\StatsController as PublisherStatsController;
+use App\Http\Controllers\Publisher\TransferController;
 use App\Http\Controllers\Publisher\TrustedPublisherController;
 use App\Http\Controllers\Purchase\CheckoutController;
 use App\Http\Controllers\Webhook\StripeWebhookController;
@@ -55,12 +62,19 @@ use Illuminate\Support\Facades\Route;
 | Staff read any instance's pre-upgrade compatibility at `admin/instances/{id}/compatibility`.
 | Publisher routes: personal token (or website session) with the `publish` scope and the
 | owner, admin or publisher role in the listing's organization (access grants, visibility and
-| trusted publishers: owner or admin). A trusted publishing token (`flbt_`, from
+| trusted publishers: owner or admin). Transfers of a listing to another organization are
+| offered by an owner or admin of its organization and accepted by one of the receiving
+| organization (`transfers/{id}/accept`); staff offer or transfer any listing under `admin`.
+| A trusted publishing token (`flbt_`, from
 | `auth/oidc/github`) reaches only its extension's release routes (TokenGuard::TRUSTED_ROUTES). That includes a listing's
 | analytics (`extensions/{slug}/stats`); `organizations/{slug}/stats` sums every listing of
 | an organization for its owners, admins, publishers and billing members.
 | Admin routes: personal token (or website session) with the `review` scope, member of an
 | `is_staff` organization. Finance (`admin/finance`, refunds) sits behind the same middleware.
+| The admin console (`admin/instances`, `organizations`, `accounts`, `extensions`, `events`)
+| reads across every organization and needs the `admin` scope instead, with the same staff
+| membership. Its writes (suspend an account, revoke an instance or a token, verify an
+| organization) also need the website session: a personal token cannot make them.
 | Commerce: organization Stripe Connect, payouts and billing take a personal token or the
 | website session; checkout runs from an instance (flbi_) or the website; Stripe posts signed
 | webhooks to `webhooks/stripe` (no session, no CSRF, no token).
@@ -163,6 +177,13 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
         Route::get('extensions/{slug}/trusted-publishers', [TrustedPublisherController::class, 'index'])->name('extensions.trusted-publishers.index');
         Route::post('extensions/{slug}/trusted-publishers', [TrustedPublisherController::class, 'store'])->name('extensions.trusted-publishers.store');
         Route::delete('extensions/{slug}/trusted-publishers/{id}', [TrustedPublisherController::class, 'destroy'])->name('extensions.trusted-publishers.destroy');
+        Route::get('extensions/{slug}/transfers', [TransferController::class, 'forExtension'])->name('extensions.transfers.index');
+        Route::post('extensions/{slug}/transfer', [TransferController::class, 'store'])->name('extensions.transfer.store');
+        Route::delete('extensions/{slug}/transfer', [TransferController::class, 'destroy'])->name('extensions.transfer.destroy');
+        Route::get('transfers', [TransferController::class, 'index'])->name('transfers.index');
+        Route::get('transfers/{transfer}', [TransferController::class, 'show'])->name('transfers.show');
+        Route::post('transfers/{transfer}/accept', [TransferController::class, 'accept'])->name('transfers.accept');
+        Route::post('transfers/{transfer}/decline', [TransferController::class, 'decline'])->name('transfers.decline');
         Route::post('releases/{release}/withdraw', [PublisherReleaseController::class, 'withdraw'])->name('releases.withdraw');
         Route::post('releases/{release}/yank', [PublisherReleaseController::class, 'yank'])->name('releases.yank');
         Route::patch('releases/{release}', [PublisherReleaseController::class, 'update'])->name('releases.update');
@@ -184,6 +205,9 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
         Route::post('extensions/{slug}/access', [AccessController::class, 'store'])->name('extensions.access.store');
         Route::patch('extensions/{slug}/access/{grant}', [AccessController::class, 'update'])->name('extensions.access.update');
         Route::delete('extensions/{slug}/access/{grant}', [AccessController::class, 'destroy'])->name('extensions.access.destroy');
+        Route::get('extensions/{slug}/transfers', [TransferController::class, 'forExtension'])->name('extensions.transfers.index');
+        Route::post('extensions/{slug}/transfer', [TransferController::class, 'store'])->middleware('maintenance')->name('extensions.transfer.store');
+        Route::delete('extensions/{slug}/transfer', [TransferController::class, 'destroy'])->name('extensions.transfer.destroy');
         Route::get('licences', [AdminLicenceController::class, 'index'])->name('licences.index');
         Route::post('licences/{licence}/revoke', [AdminLicenceController::class, 'revoke'])->name('licences.revoke');
         Route::post('licences/{licence}/reinstate', [AdminLicenceController::class, 'reinstate'])->name('licences.reinstate');
@@ -195,6 +219,30 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
         Route::get('finance/monthly.csv', [FinanceController::class, 'export'])->name('finance.export');
         Route::post('purchases/{purchase}/refund', [FinanceController::class, 'refund'])->name('purchases.refund');
         Route::get('instances/{instance}/compatibility', [CompatibilityController::class, 'show'])->name('instances.compatibility');
+    });
+
+    // The admin console: data across every organization, so its own scope rather than `review`.
+    Route::prefix('admin')->name('admin.')->middleware(['auth:token,web', 'throttle:api', 'scope:admin', 'staff'])->group(function () {
+        Route::get('events', [AdminEventController::class, 'index'])->name('events.index');
+        Route::get('extensions', [AdminExtensionController::class, 'index'])->name('extensions.index');
+        Route::get('instances', [AdminInstanceController::class, 'index'])->name('instances.index');
+        Route::get('instances/{instance}', [AdminInstanceController::class, 'show'])->name('instances.show');
+        Route::get('accounts', [AdminAccountController::class, 'index'])->name('accounts.index');
+        Route::post('accounts/lookup', [AdminAccountController::class, 'lookup'])->name('accounts.lookup');
+        Route::get('accounts/{account}', [AdminAccountController::class, 'show'])->name('accounts.show');
+        Route::get('organizations', [AdminOrganizationController::class, 'index'])->name('organizations.index');
+        Route::get('organizations/{organization}', [AdminOrganizationController::class, 'show'])->name('organizations.show');
+
+        // Writes: only from the admin console's website session, each with its audit event.
+        Route::middleware('website')->group(function () {
+            Route::post('accounts/{account}/suspend', [AdminAccountController::class, 'suspend'])->name('accounts.suspend');
+            Route::post('accounts/{account}/unsuspend', [AdminAccountController::class, 'unsuspend'])->name('accounts.unsuspend');
+            Route::post('instances/{instance}/revoke', [AdminInstanceController::class, 'revoke'])->name('instances.revoke');
+            Route::post('instances/{instance}/reinstate', [AdminInstanceController::class, 'reinstate'])->name('instances.reinstate');
+            Route::post('organizations/{organization}/verify', [AdminOrganizationController::class, 'verify'])->name('organizations.verify');
+            Route::post('organizations/{organization}/unverify', [AdminOrganizationController::class, 'unverify'])->name('organizations.unverify');
+            Route::post('tokens/{token}/revoke', [AdminTokenController::class, 'revoke'])->name('tokens.revoke');
+        });
     });
 
     // Instances authenticate with flbi_ tokens only: never a session or CSRF.

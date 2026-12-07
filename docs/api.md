@@ -23,7 +23,7 @@ validation failures add a `fields` map. Resources are returned unwrapped; paged 
 | `POST /v1/account/password` | current_password, password, password_confirmation. Also ends the account's other website sessions |
 | `DELETE /v1/account/github` | Disconnects GitHub; returns the account. 422 when GitHub is not connected, or (`code: password_required`) when the account has no password to sign in with |
 | `GET /v1/account/tokens` | The caller's tokens, masked (`flbp_…a1b2`) |
-| `POST /v1/account/tokens` | name, scopes (`read`, `publish`, `install`, `instance:register`, `review`, `*`), expires_in_days (max 365), optional organization. Plaintext returned once |
+| `POST /v1/account/tokens` | name, scopes (`read`, `publish`, `install`, `instance:register`, `review`, `admin`, `*`), expires_in_days (max 365), optional organization. Plaintext returned once |
 | `DELETE /v1/account/tokens/{id}` | Revoke |
 | `GET /v1/organizations` | The caller's organizations with role and member count |
 | `POST /v1/organizations` | name, optional slug, website, bio. The caller becomes owner |
@@ -123,6 +123,41 @@ releases answer 404.
 | `DELETE /v1/publisher/extensions/{slug}/access/{grant}` | Revoke (optional `reason`): the next request is refused and the grant's seats are released |
 | `GET /v1/publisher/access/organizations/{organization}` | Find an organization to grant to: `{id, slug, name, instances}`; `instances` only for staff and the organization's members, else null |
 | `GET`/`POST /v1/publisher/extensions/{slug}/trusted-publishers`, `DELETE …/{id}` | Owners and admins: GitHub Actions workflows allowed to publish (see [Trusted publishing](trusted-publishing.md)). `repository` (`owner/repo`), `workflow` (file name), optional `environment`, `refs` (patterns such as `refs/tags/v*`). Deleting revokes the tokens it issued |
+| `GET /v1/publisher/extensions/{slug}/transfers` | `{pending, blockers, can_manage, history}`: the open transfer offer (owners and admins), why the listing cannot be transferred right now, and its past changes of owner |
+| `POST /v1/publisher/extensions/{slug}/transfer` | Owners and admins: offer the listing to another organization. `organization` (slug or id), optional `keep_access` (the previous owner receives a grant) and `note`. 201 with the offer; 422 with the reasons under `extension` or `organization`; 409 while another offer is open. See [Transferring an extension](#transferring-an-extension) |
+| `DELETE /v1/publisher/extensions/{slug}/transfer` | Owners and admins: cancel the open offer |
+| `GET /v1/publisher/transfers?status=pending\|all` | Offers to and from the organizations the caller owns or administers, each with `direction` (`incoming`, `outgoing`), `can_accept` and `can_cancel`. `GET …/transfers/{id}` is one offer |
+| `POST /v1/publisher/transfers/{id}/accept` | Owners and admins of the receiving organization: the listing moves. Optional `keep_trusted_publishers` (default false: they are removed). 409 when the offer is no longer open; 422 when a rule no longer holds |
+| `POST /v1/publisher/transfers/{id}/decline` | Owners and admins of the receiving organization. Optional `reason` |
+
+### Transferring an extension
+
+A listing, with its releases, moves to another organization in two steps: an owner or admin of
+its organization offers it, and an owner or admin of the receiving organization accepts. The
+receiver's owners and admins are emailed the offer; both sides are emailed when it completes. An
+offer stays open for 14 days (`REGISTRY_TRANSFER_OFFER_DAYS`) and a listing has one open offer at
+a time. Every rule is checked when the offer is made and again when it is accepted.
+
+Not transferable: a suspended listing (staff only); a listing with a paid price, a sale or a
+checkout in progress; a listing with a reserved package name (`@fleetbase/*`, `fleetbase/*`)
+unless the receiver is a staff organization.
+
+On acceptance:
+
+- The owner changes. The slug, public id, package names, releases and other organizations'
+  licences and grants stay, so installs keep working.
+- A package namespace comes with the listing only when the new owner could claim it itself (its
+  slug, a namespace staff granted, or one it already publishes under). Otherwise the previous
+  owner keeps the namespace and the new owner cannot add new names under it; the offer shows this
+  per package as `namespace_moves`.
+- The new owner's access grant, if it had one, becomes its own licence and keeps its seats.
+- The previous owner keeps no access unless the offer set `keep_access`.
+- Trusted publishers are removed, or, with `keep_trusted_publishers`, kept and published as the
+  accepting account. Publish tokens they issued are revoked either way.
+- The listing's next public release goes to review (reason `ownership`).
+
+Recorded as `extension.transfer_offered`, `extension.transferred`, `extension.transfer_declined`,
+`extension.transfer_cancelled` and `extension.transfer_expired`.
 
 ## Admin API
 
@@ -143,12 +178,44 @@ Personal token with the `review` scope, held by a member of an `is_staff` organi
 | `GET /v1/admin/review-items` | The review requirements R1 to R6 (`registry.review.items`); approve and reject accept only these codes |
 | `GET /v1/admin/facilitator-fees` | The fee in effect (`current_rate_bps`), the configured default, and every scheduled fee, newest first |
 | `GET`/`POST /v1/admin/extensions/{slug}/access`, `PATCH`/`DELETE …/access/{grant}` | Access grants on any listing, as in the [publisher API](#publisher-api) |
-| `GET /v1/admin/licences?organization=&extension=&status=&kind=` | Licences (100 newest) with organization, purchase and seats in use |
+| `GET /v1/admin/extensions/{slug}/transfers`, `POST`/`DELETE /v1/admin/extensions/{slug}/transfer` | Transfer any listing (suspended ones too), as in the [publisher API](#transferring-an-extension). `POST` with `immediate: true` and a `reason` moves the listing at once, without the receiving organization accepting; its trusted publishers are removed |
+| `GET /v1/admin/licences?organization=&extension=&status=&kind=&page=&per_page=` | Licences, newest first, with organization, purchase and seats in use. `kind` is `free`, `paid` or `grant`. Without `page`: a plain list of the 100 newest. With `page`: `{data, meta}`, 25 a page (`per_page` up to 100) |
 | `POST /v1/admin/licences/{id}/revoke` | Required `reason`. New installs and updates stop; running instances keep their seat |
 | `POST /v1/admin/licences/{id}/reinstate` | Optional `reason`. For a won dispute or a mistaken revoke |
 | `PATCH /v1/admin/licences/{id}` | `max_activations`: seats, at least the seats in use |
 | `POST /v1/admin/facilitator-fees` | `rate_bps` (0 to 5000; 1000 = 10%), optional `effective_from` (now or later, never earlier) and `note`. Adds a row; rows are never edited |
 | `GET /v1/admin/finance`, `/finance/purchases`, `/finance/monthly.csv`, `POST /v1/admin/purchases/{id}/refund` | Staff finance and refunds; see [Commerce](commerce.md#staff-finance-and-refunds) |
+
+### Admin console
+
+Personal token with the `admin` scope (not `review`), held by a member of an `is_staff`
+organization. Responses never carry a token, a token hash, a password or a Stripe account id.
+People are `{id, name, username}`; an email address appears only where the table says so. Reads
+are not recorded as events, except opening one account.
+
+The writes (`POST`) are for the admin console itself: they need the website session of a staff
+member, and a personal token is answered 403 whatever its scopes. Each writes its audit event in
+the same transaction as the change, and fails if the event cannot be recorded. `reason` is 3 to
+500 characters.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /v1/admin/instances?q=&kind=&status=&organization=&stale=&page=&per_page=` | Every registered instance, most recently seen first and never-seen last, 25 a page (`per_page` up to 100). `q` matches the name, the host or an `inst_` id; `kind` is `cloud` or `self_hosted`; `status` is `active` or `revoked` (a removed instance reads as revoked); `organization` is a slug or `org_` id; `stale=1` keeps instances not seen for 30 days (`meta.stale_after_days`) or never. Each has `id`, `name`, `host`, `kind`, `is_platform` (the Fleetbase Cloud instance), `console_version`, `api_version`, `status`, `organization`, `installs_count` (installed now), `seats_count` (licence seats held), `last_seen_at`, `created_at` |
+| `GET /v1/admin/instances/{inst_id}` | One instance: the list fields plus `registered_by`, `last_seen_ip`, `installs` (the latest attempt per extension: installing, installed or failed, newest first, 100 at most; each with its extension, release version, status, the organization it is for and `error`), `activations` (seats held: licence id, kind, status and organization, extension, release version, `activated_at`) and `events` (the latest 20 about the instance: `kind`, `actor`, `created_at`; no payload, no address) |
+| `GET /v1/admin/organizations?q=&type=&staff=&verified=&publisher=&page=&per_page=` | Every organization, newest first, removed ones included (`removed_at`). `q` matches the name, the slug or an `org_` id; `type` is `personal` or `team`; `staff=1` keeps staff organizations; `verified` is `1` or `0`; `publisher=1` keeps organizations with a listing. Each has `id`, `slug`, `name`, `is_personal`, `is_staff`, `is_verified`, `verified_at`, `payout_status`, `has_stripe_account`, `members_count`, `instances_count`, `extensions_count`, `licences_count` (active licences held), `removed_at`, `created_at` |
+| `GET /v1/admin/organizations/{slug or org_id}` | One organization: the list fields plus `website`, `members` (`id`, `name`, `username`, `email`, account `status`, `role`, `joined_at`), `instances` (as in the instances list), `extensions` (its listings: `id`, `slug`, `name`, `status`, `visibility`, `latest_version`, `installs_count`) and `licences` (held: `id`, `extension`, `kind`, `status`, `seats_used`, `max_activations`, `expires_at`, `created_at`); each list 100 at most |
+| `GET /v1/admin/accounts?q=&status=&staff=&page=&per_page=` | Every account, newest first. `q` matches the name, the username, the GitHub login or an `acct_` id, never the email address; `status` is `active`, `pending_verification`, `suspended` or `removed`; `staff=1` keeps staff. Each has `id`, `name`, `username`, `email` (masked: `d•••@a•••.com`), `email_verified`, `status`, `is_staff`, `organizations_count`, `last_login_at`, `created_at` |
+| `POST /v1/admin/accounts/lookup` `{email}` | The `id` of the account with exactly this email address, or 404. A POST so the address stays out of URLs and logs |
+| `GET /v1/admin/accounts/{acct_id}` | One account: the list fields with `email` in full, plus `email_verified_at`, `github_login`, `timezone`, `last_login_ip`, `removed_at`, `suspension` (`reason`, `by`, `at` while suspended), `organizations` (each with `role` and `joined_at`), `tokens` (personal tokens and website sessions, 100 at most: `id`, `name`, `masked`, `kind`, `scopes`, `organization`, `status`, `expires_at`, `last_used_at`, `last_used_ip`, `revoked_at`, `created_at`) and `events` (the latest 30 about or by the account: `kind`, `actor`, `created_at`). Records `admin.account_viewed` with the staff member as actor, once per staff member and account in 15 minutes |
+| `GET /v1/admin/extensions?q=&status=&visibility=&organization=&featured=&page=&per_page=` | Every listing whatever its status or visibility, newest first, removed ones included. `q` matches the name, the slug or an `ext_` id; `organization` is a slug or `org_` id; `featured=1` keeps featured listings. Each has `id`, `slug`, `name`, `status`, `visibility`, `is_featured`, `is_paid`, `organization`, `latest_version`, `installs_count` (installed now), `licences_count` (active), `suspension_reason`, `published_at`, `removed_at`, `created_at`. Suspending, lifting and featuring are the review routes above |
+| `GET /v1/admin/events?kind=&subject=&actor=&from=&to=&page=&per_page=` | The audit log, newest first, 50 a page. `kind` is a whole kind (`account.login`) or its first part (`account`); `subject` is the public id of an account, organization, instance, extension, release, licence, token or purchase; `actor` is an `acct_` id; `from` and `to` are dates, inclusive. Each has `id`, `kind`, `actor`, `created_at`, `subject` (`type`: the id's prefix, `id`, `label`, `slug`; null for other subjects) and `detail`: of the payload only `reason`, `via`, `scopes`, `fields`, `role`, `version`, `status`, `from`, `to`, `was`, `kind` and `source`, text cut at 300 characters. Never an IP address, an email address, a code or a payment id |
+| `POST /v1/admin/organizations/{slug or org_id}/verify` `{reason?}` | Mark the organization as verified: its listings carry the verified mark in the catalog. 409 when it already is. Event `organization.verified` |
+| `POST /v1/admin/organizations/{slug or org_id}/unverify` `{reason}` | Take the verified mark away. 409 when it is not verified. Event `organization.unverified` |
+| `POST /v1/admin/tokens/{tok_id}/revoke` `{reason}` | Revoke an account's token or website session: it stops working at once. 409 when it is already revoked. Event `token.revoked_by_staff` about the token's account |
+| `POST /v1/admin/instances/{inst_id}/revoke` `{reason, confirm}` | Revoke an instance: its token stops working and the licence seats it holds are released (`seats_released`). `confirm` is the instance's id. 409 for the Fleetbase Cloud instance, a removed instance and one already revoked. Event `instance.revoked` |
+| `POST /v1/admin/instances/{inst_id}/reinstate` `{reason}` | A revoked instance works again with the token it had, and claims seats again on its next install report. 409 when it is not revoked or was removed. Event `instance.reinstated` |
+| `POST /v1/admin/accounts/{acct_id}/suspend` `{reason, confirm}` | Suspend an account: it cannot sign in, its tokens are refused and its website sessions are revoked (`sessions_revoked`). `confirm` is the account's id. Its organizations, listings and instances are not changed. 409 for the caller's own account, a staff account, a removed account and one already suspended. Event `account.suspended` |
+| `POST /v1/admin/accounts/{acct_id}/unsuspend` `{reason}` | Lift a suspension: the account goes back to the status it had and its personal tokens work again. 409 when it is not suspended. Event `account.unsuspended` |
 
 ## Maintenance mode
 

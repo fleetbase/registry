@@ -83,6 +83,11 @@ return [
         'token_minutes' => (int) env('REGISTRY_TRUSTED_PUBLISHING_TOKEN_MINUTES', 15),
     ],
 
+    'transfers' => [
+        // Days an offer to transfer a listing to another organization stays open.
+        'offer_days' => (int) env('REGISTRY_TRANSFER_OFFER_DAYS', 14),
+    ],
+
     'import' => [
         // Disk holding the cloud `files` objects (bundles, icons) that `registry:import` copies.
         'source_disk' => env('REGISTRY_IMPORT_SOURCE_DISK', 'import_source'),

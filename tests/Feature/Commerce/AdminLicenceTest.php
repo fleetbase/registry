@@ -77,3 +77,25 @@ it('keeps licence management to staff', function () {
     $this->getJson('/v1/admin/licences')->assertForbidden();
     $this->postJson("/v1/admin/licences/{$licence->public_id}/revoke", ['reason' => 'x'])->assertForbidden();
 });
+
+it('pages the licences when asked for a page, and filters by kind, grants included', function () {
+    $paid = staffManagedLicence();
+    $grant = accessGrant($paid->extension, $paid->organization);
+    $other = staffManagedLicence();
+    actingAsAccount(staffAccount());
+
+    // Without `page`: the plain list, as before.
+    $this->getJson('/v1/admin/licences')->assertOk()->assertJsonCount(3)->assertJsonPath('0.id', $other->public_id);
+
+    $this->getJson('/v1/admin/licences?page=1&per_page=2')
+        ->assertOk()
+        ->assertJsonCount(2, 'data')
+        ->assertJsonPath('meta', ['current_page' => 1, 'last_page' => 2, 'per_page' => 2, 'total' => 3])
+        ->assertJsonPath('data.0.id', $other->public_id);
+    $this->getJson('/v1/admin/licences?page=2&per_page=2')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $paid->public_id);
+
+    $this->getJson('/v1/admin/licences?kind=grant')->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $grant->public_id);
+    $this->getJson('/v1/admin/licences?kind=paid&page=1')->assertOk()->assertJsonPath('meta.total', 2);
+    $this->getJson('/v1/admin/licences?kind=gift')->assertStatus(422);
+    $this->getJson('/v1/admin/licences?per_page=500&page=1')->assertStatus(422);
+});

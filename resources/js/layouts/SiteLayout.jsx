@@ -8,10 +8,11 @@ import { initials } from '../lib/format';
 import { useTheme } from '../lib/theme';
 import logoMark from '../../images/fleetbase-icon.svg';
 
-const TAGS = { public: 'Extensions', studio: 'Studio', review: 'Review' };
+const TAGS = { public: 'Extensions', studio: 'Studio', review: 'Review', admin: 'Admin' };
+const HOMES = { studio: '/studio', review: '/review', admin: '/admin/instances' };
 
 /**
- * Every page's frame: the top bar (logo, Discover / Studio / Review, ⌘K search, theme toggle,
+ * Every page's frame: the top bar (logo, Discover / Studio / Review / Admin, ⌘K search, theme toggle,
  * account menu), the page, the footer, toasts and the command palette.
  */
 export default function SiteLayout({ title, section = 'public', children, wide = false }) {
@@ -41,7 +42,12 @@ export default function SiteLayout({ title, section = 'public', children, wide =
     const nav = [
         { href: '/', label: 'Discover', current: section === 'public' && (url === '/' || url.startsWith('/?') || url.startsWith('/extensions') || url.startsWith('/publishers')) },
         { href: '/studio', label: account ? 'Studio' : 'Publish', current: section === 'studio' },
-        ...(account?.is_staff ? [{ href: '/review', label: 'Review', current: section === 'review' }] : []),
+        ...(account?.is_staff
+            ? [
+                  { href: '/review', label: 'Review', current: section === 'review' },
+                  { href: '/admin/instances', label: 'Admin', current: section === 'admin' },
+              ]
+            : []),
     ];
 
     return (
@@ -53,7 +59,7 @@ export default function SiteLayout({ title, section = 'public', children, wide =
             <div className="flex min-h-screen flex-col">
                 <header className="top">
                     <div className="wrap">
-                        <Link href={section === 'studio' ? '/studio' : section === 'review' ? '/review' : '/'} className="logo">
+                        <Link href={HOMES[section] ?? '/'} className="logo">
                             <img className="logo-mark" src={logoMark} alt="" width={28} height={28} />
                             Fleetbase <span className="tag">{TAGS[section]}</span>
                         </Link>
@@ -71,7 +77,7 @@ export default function SiteLayout({ title, section = 'public', children, wide =
                             </span>
                             <kbd className="kbd">⌘ K</kbd>
                         </button>
-                        {section === 'review' && (
+                        {(section === 'review' || section === 'admin') && (
                             <span className="hide-sm" style={{ display: 'inline-flex', alignItems: 'center', height: 28, padding: '0 10px', borderRadius: 999, background: 'var(--ink)', color: 'var(--bg)', fontSize: 12, fontWeight: 600 }}>
                                 Fleetbase staff
                             </span>
@@ -170,7 +176,12 @@ function AccountMenu({ account }) {
         ['Organizations', '/account/organizations'],
         ['Tokens', '/account/tokens'],
         ['Profile and password', '/account/profile'],
-        ...(account.is_staff ? [['Review console', '/review']] : []),
+        ...(account.is_staff
+            ? [
+                  ['Review console', '/review'],
+                  ['Admin console', '/admin/instances'],
+              ]
+            : []),
     ];
 
     return (
