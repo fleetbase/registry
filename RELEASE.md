@@ -1,23 +1,24 @@
-> v2.0.1 ~ "Private listings stay out of discovery, a secrets scan fix, and a release deploys itself"
+> v2.1.0 ~ "A staff admin console: instances, organizations, accounts, extensions and the audit log"
 
 ---
 ## Highlights
 
-- **Private listings are not for discovery.** A private listing no longer shows in the catalog list, search, publisher pages or category counts, for anyone: not for its owner, and not for an organization it was granted to. Those with access open it by its slug or id, and it shows in what they have installed. `GET /v1/catalog/extensions?private=1` adds the private listings the caller may see, for an instance resolving what it has installed. ([#32](https://github.com/fleetbase/registry/pull/32))
-- **The cloud instance sees private listings as the company it acts for.** A request from the Fleetbase Cloud instance that names a company (`X-Registry-Tenant`) is answered for that company's organization, on catalog routes and in the access checks of instance routes. A subscriber no longer reaches a private listing of the platform's own organization, by link or on install. ([#32](https://github.com/fleetbase/registry/pull/32))
-- **The secrets scan no longer takes a placeholder for a private key.** A console bundle that carries a form placeholder such as `-----BEGIN PRIVATE KEY-----` failed the scan, which blocked releases with ready-built console files. The rule now needs a block from the header to its `END` footer with key material in it. Real keys are still found: PEM, OpenSSH, PGP, encrypted PEM, and keys escaped inside JSON or code. ([#31](https://github.com/fleetbase/registry/pull/31))
-- **Merging a release branch deploys it.** After the tag is pushed, `release.yml` moves `deploy/qa` to the release commit, waits for that deploy to succeed, then does the same for `deploy/production`. A release whose version or notes are refused deploys nothing. Pushing to `deploy/<stack>` by hand works as before.
+- **A staff admin console at `/admin`.** Next to the review console, Fleetbase staff now see every registered instance (organization, host, versions, last seen, what is installed and the licence seats held), every organization (members, instances, listings, licences held), every account, every listing whatever its status or visibility, every licence, and the audit log. Each list has search, filters and pages. ([#35](https://github.com/fleetbase/registry/pull/35))
+- **Staff actions, each with a reason and an audit event.** Suspend an account or lift a suspension, revoke an account's token or session, revoke or reinstate an instance (revoking releases its licence seats), and verify an organization or remove its verification. Listings are suspended, lifted and featured, and licences revoked and reinstated, from the same console. Suspending an account and revoking an instance also need the id typed. ([#35](https://github.com/fleetbase/registry/pull/35))
+- **A new `admin` token scope, and writes only from the website.** The console's data needs the `admin` scope and a staff organization; `review` does not open it. Its writes also need the website session of a staff member: a personal token is refused whatever its scopes. Each write records its audit event in the same transaction, and does not happen if the event cannot be written. ([#35](https://github.com/fleetbase/registry/pull/35))
+- **Personal data is kept short.** Email addresses are masked in the accounts list and are not searched; a full address finds its account without reaching a URL. Tokens show only their prefix and last four characters. Opening an account is itself recorded. Token values, hashes, codes and payment ids are never shown. ([#35](https://github.com/fleetbase/registry/pull/35))
+- **The staff licence list pages.** `GET /v1/admin/licences` answers `{data, meta}` when asked for a `page` and accepts `kind=grant`. Without `page` it answers the plain list it always did. ([#35](https://github.com/fleetbase/registry/pull/35))
 
 ---
 ## Works with
 
-- Fleetbase `v0.9.0` and later. registry-bridge `0.4.1` asks for private listings where it needs them; older bridges keep working, and show a private extension an instance installed by its short reference.
+- Fleetbase `v0.9.0` and later. Nothing changes for instances or registry-bridge.
 - `@fleetbase/cli` `2.0.x`
 
 ---
 ## Deploying
 
-Nothing to run by hand: merging this release deploys it to qa and then to production. There are no migrations.
+Nothing to run by hand: merging this release deploys it to qa and then to production. There are no migrations. Staff are the members of an organization flagged with `php artisan registry:staff`, as before; they sign in on the website and open **Admin**.
 
 ---
 ## Need help?

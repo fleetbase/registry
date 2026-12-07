@@ -4,6 +4,7 @@ use App\Commerce\Stripe;
 use App\Http\Middleware\EnsurePackageLicence;
 use App\Http\Middleware\EnsureStaff;
 use App\Http\Middleware\EnsureTokenScope;
+use App\Http\Middleware\EnsureWebsiteSession;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\RefuseDuringMaintenance;
 use App\Http\Middleware\ResolveInstanceTenant;
@@ -36,6 +37,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'scope' => EnsureTokenScope::class,
             'licence' => EnsurePackageLicence::class,
             'staff' => EnsureStaff::class,
+            'website' => EnsureWebsiteSession::class,
             'stateful' => StatefulSession::class,
             'maintenance' => RefuseDuringMaintenance::class,
             'tenant' => ResolveInstanceTenant::class,
