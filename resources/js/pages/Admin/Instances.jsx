@@ -33,6 +33,7 @@ export default function Instances({ instances, filters = {} }) {
                         <FilterSelect label="Kind" name="kind" value={filters.kind} onChange={(kind) => visit({ kind })} options={[['self_hosted', 'Self-hosted'], ['cloud', 'Cloud']]} />
                         <FilterSelect label="Status" name="status" value={filters.status} onChange={(status) => visit({ status })} options={[['active', 'Active'], ['revoked', 'Revoked']]} />
                         <FilterFlag label={`Not seen for ${staleDays} days`} name="stale" checked={filters.stale} onChange={(stale) => visit({ stale })} />
+                        <FilterFlag label="Owner not confirmed" name="unlinked" checked={filters.unlinked} onChange={(unlinked) => visit({ unlinked })} />
                         <button type="submit" className="btn">
                             Search
                         </button>
@@ -134,6 +135,12 @@ function Row({ instance, staleDays, now, onOrganization }) {
                 <StatusChip tone={status.tone} icon={status.icon} data-status={instance.status}>
                     {status.label}
                 </StatusChip>
+                {instance.linked === false && (
+                    <span className="xs" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 8, color: 'var(--you)' }} data-unlinked>
+                        <Icon name="warning" size={12} />
+                        {instance.owner_status === 'pending' ? 'Owner pending' : 'No owner'}
+                    </span>
+                )}
             </td>
             <td className="nowrap">
                 {instance.last_seen_at ? timeAgo(instance.last_seen_at, now) : 'Never'}
