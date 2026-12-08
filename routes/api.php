@@ -21,6 +21,7 @@ use App\Http\Controllers\Auth\TrustedPublishingController;
 use App\Http\Controllers\Catalog\CatalogController;
 use App\Http\Controllers\Instance\CompatibilityController;
 use App\Http\Controllers\Instance\InstallController;
+use App\Http\Controllers\Instance\InstanceClaimController;
 use App\Http\Controllers\Instance\InstanceController;
 use App\Http\Controllers\Instance\PurchaseController;
 use App\Http\Controllers\Instance\ReleaseDistController;
@@ -53,9 +54,11 @@ use Illuminate\Support\Facades\Route;
 | Package routes (/npm, /composer) sit outside /v1 because npm and Composer
 | clients address them as registry roots.
 | Instance routes: Authorization: Bearer flbi_… (instance token), except
-| `instances/register`, which takes a registration code in the body, and
-| `instances/register/cloud`, signed with the cloud platform secret. The cloud instance acts
-| for one cloud company per request (`X-Registry-Tenant`).
+| `instances/register`, which takes a registration code in the body,
+| `instances/register/auto`, where an instance registers itself with no code and stays unlinked
+| (free public extensions only) until its owner confirms from an emailed link
+| (`instance-claims/{token}`), and `instances/register/cloud`, signed with the cloud platform
+| secret. The cloud instance acts for one cloud company per request (`X-Registry-Tenant`).
 | Publishing and checkout answer 503 while `registry:maintenance` is on (the cutover freeze).
 | A release's prebuilt dist downloads from `instances/me/releases/{release}/dist` behind the
 | licence check.
@@ -248,12 +251,15 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
     // Instances authenticate with flbi_ tokens only: never a session or CSRF.
     Route::prefix('instances')->name('instances.')->withoutMiddleware('stateful')->group(function () {
         Route::post('register', [InstanceController::class, 'register'])->middleware('throttle:instance-register')->name('register');
+        // An instance registering itself: no code, no account. It is unlinked until its owner confirms.
+        Route::post('register/auto', [InstanceController::class, 'registerAuto'])->middleware('throttle:instance-auto-register')->name('register.auto');
         // The cloud console's API, signed with the platform secret instead of a registration code.
         Route::post('register/cloud', [InstanceController::class, 'registerCloud'])->middleware(['throttle:instance-register', 'platform'])->name('register.cloud');
 
         // `tenant`: the cloud instance acts for the company in X-Registry-Tenant.
         Route::middleware(['auth:instance', 'throttle:instances', 'tenant'])->group(function () {
             Route::get('me', [InstanceController::class, 'me'])->name('me');
+            Route::put('me/owner', [InstanceController::class, 'owner'])->name('me.owner');
             Route::get('me/updates', [InstanceController::class, 'updates'])->name('me.updates');
             Route::get('me/tenant-installs', [InstanceController::class, 'tenantInstalls'])->name('me.tenant-installs');
             Route::get('me/releases/{release}/dist', [ReleaseDistController::class, 'show'])->name('me.releases.dist');
@@ -263,6 +269,15 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
             Route::post('me/purchases/checkout', [PurchaseController::class, 'checkout'])->middleware('maintenance')->name('me.purchases.checkout');
             Route::get('me/purchases/{handoff}', [PurchaseController::class, 'show'])->name('me.purchases.show');
         });
+    });
+
+    // The link emailed to the address a self-registered instance named as its owner. The link is
+    // the credential; confirming for an address that has an account also needs its website session.
+    Route::prefix('instance-claims')->name('instance-claims.')->middleware('throttle:instance-claim')->group(function () {
+        Route::get('{token}', [InstanceClaimController::class, 'show'])->name('show');
+        Route::post('{token}/account', [InstanceClaimController::class, 'account'])->name('account');
+        Route::post('{token}/confirm', [InstanceClaimController::class, 'confirm'])->middleware('auth:web')->name('confirm');
+        Route::post('{token}/decline', [InstanceClaimController::class, 'decline'])->name('decline');
     });
 
     // Signed by Stripe; never a session, CSRF or token.

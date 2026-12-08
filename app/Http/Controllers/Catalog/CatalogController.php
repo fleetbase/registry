@@ -137,6 +137,10 @@ class CatalogController extends Controller
                 ->withCount(['extensions' => fn ($q) => $q->published()->publiclyVisible()])
                 ->firstOrFail();
 
+            // An organization made for a self-registered instance carries a name anyone could
+            // have sent; it has no public page until someone owns it.
+            abort_if($organization->isUnclaimed(), 404);
+
             return (new PublisherResource($organization))->resolve($request);
         }, false);
     }

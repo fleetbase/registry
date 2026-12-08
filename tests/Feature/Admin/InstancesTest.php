@@ -60,7 +60,7 @@ it('never returns a token, its hash, an address or the people behind an instance
         ->not->toContain('203.0.113.9')
         ->not->toContain($account->email)
         ->and(array_keys($this->getJson('/v1/admin/instances')->json('data.0')))->toBe([
-            'id', 'name', 'host', 'kind', 'is_platform', 'console_version', 'api_version', 'status', 'organization', 'installs_count', 'seats_count', 'last_seen_at', 'created_at',
+            'id', 'name', 'host', 'kind', 'is_platform', 'console_version', 'api_version', 'status', 'linked', 'owner_status', 'organization', 'installs_count', 'seats_count', 'last_seen_at', 'created_at',
         ]);
 });
 

@@ -3,13 +3,16 @@
 namespace App\Http\Controllers\Instance;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Instance\NameOwnerRequest;
 use App\Http\Requests\Instance\RegisterCloudInstanceRequest;
 use App\Http\Requests\Instance\RegisterInstanceRequest;
+use App\Http\Requests\Instance\RegisterSelfRequest;
 use App\Http\Resources\ExtensionReferenceResource;
 use App\Http\Resources\InstanceResource;
 use App\Http\Resources\LicenceResource;
 use App\Http\Resources\OrganizationResource;
 use App\Http\Resources\ReleaseResource;
+use App\Instances\OwnerClaims;
 use App\Models\Event;
 use App\Models\Install;
 use App\Models\Instance;
@@ -23,9 +26,11 @@ use App\Services\Viewer;
 use App\Support\CloudPlatform;
 use App\Support\Compat;
 use App\Support\Semver;
+use App\Support\Utils;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class InstanceController extends Controller
 {
@@ -121,6 +126,112 @@ class InstanceController extends Controller
         ]), $request->ip());
 
         return $this->registered($request, $instance, $plain, $matched !== null);
+    }
+
+    /**
+     * POST /v1/instances/register/auto — an instance registers itself: no code, no account, no
+     * bearer token. It gets a token at once, so free public extensions install from the first
+     * minute, and an organization of its own that has no members.
+     *
+     * The instance is unlinked until someone confirms they own it. `owner` (an email and a name,
+     * the first administrator of the install) is who it says that is: a link goes to the address
+     * and nothing else happens until it is opened (`OwnerClaims`). The response is the same
+     * whether or not the address has an account. Without `owner` the instance registers with no
+     * personal data and can name one later (`PUT me/owner`).
+     *
+     * Registering again finds the same instance and rotates it (200, `rotated: true`): by
+     * `previous_token`, its current token; else by `instance_key`, the id it generated for
+     * itself, together with the same host. The host alone never matches, since anyone can claim
+     * a host. A key and host that belong to a revoked instance answer 403: revoking would mean
+     * nothing if the instance could simply register again.
+     */
+    public function registerAuto(RegisterSelfRequest $request, OwnerClaims $claims): JsonResponse
+    {
+        if (! config('registry.instances.auto_register', true)) {
+            return response()->error('This registry does not let instances register themselves. Register with a code from your registry organization.', 403, ['code' => 'auto_register_disabled']);
+        }
+
+        $host = (string) $request->input('host');
+        if ((new Instance(['host' => $host]))->hostname() === null) {
+            return response()->error('host must be the URL or host name of the instance.', 422);
+        }
+
+        $previous = $request->filled('previous_token') ? Instance::findByToken((string) $request->input('previous_token')) : null;
+        $matched = $previous !== null && ! $previous->isPlatform() ? 'token' : null;
+        if ($matched === null) {
+            $previous = Instance::findByKey((string) $request->input('instance_key'), $host);
+            if ($previous !== null && ! $previous->isActive()) {
+                return response()->error('This instance was revoked on the registry. Contact Fleetbase, or register it with a code from your registry organization.', 403, ['code' => 'instance_revoked']);
+            }
+            $matched = $previous !== null ? 'key' : null;
+        }
+
+        $attributes = [
+            'name' => $request->input('name'),
+            'host' => $host,
+            'console_version' => $request->input('console_version'),
+            'api_version' => $request->input('api_version'),
+            'instance_key_hash' => Instance::hashKey((string) $request->input('instance_key')),
+            'last_seen_at' => now(),
+        ];
+
+        [$instance, $plain] = DB::transaction(function () use ($request, $attributes, $previous) {
+            if ($previous) {
+                $instance = tap($previous)->update($attributes);
+            } else {
+                $name = trim((string) ($request->input('organization_name') ?: $request->input('name')));
+                $organization = Organization::create([
+                    // Never a bare name: anyone can send any name here, so it must not take a slug a publisher would want.
+                    'slug' => Str::limit(Utils::slugify($name), 40, '').'-'.Str::lower(Str::random(8)),
+                    'name' => $name,
+                    'is_personal' => false,
+                    'meta' => ['auto_registered' => true],
+                ]);
+
+                $instance = Instance::create($attributes + [
+                    'organization_uuid' => $organization->uuid,
+                    'kind' => Instance::KIND_SELF_HOSTED,
+                    'status' => Instance::STATUS_ACTIVE,
+                    'linked_at' => null,
+                ]);
+            }
+
+            return [$instance, $instance->issueToken()];
+        });
+
+        Event::record($matched ? 'instance.reregistered' : 'instance.registered', $instance, null, array_filter([
+            'auto' => true,
+            'matched_by' => $matched,
+        ]), $request->ip());
+
+        if ($request->filled('owner.email')) {
+            $claims->request($instance, (string) $request->input('owner.email'), $request->input('owner.name'), $request->ip());
+        }
+
+        return $this->registered($request, $instance->refresh(), $plain, $matched !== null);
+    }
+
+    /**
+     * PUT /v1/instances/me/owner — an unlinked instance names its owner, or names it again to
+     * have the link sent once more. 202 with `owner.status` (`pending`, or `none` when no link is
+     * out), the same whether or not the address has an account. 409 once the instance has an
+     * owner, 429 when it has asked too often today.
+     */
+    public function owner(NameOwnerRequest $request, OwnerClaims $claims): JsonResponse
+    {
+        /** @var Instance $instance */
+        $instance = $request->user();
+        if ($instance->isPlatform()) {
+            return response()->error('The cloud instance has no owner to confirm.', 409, ['code' => 'instance_linked']);
+        }
+
+        $result = $claims->request($instance, (string) $request->input('email'), $request->input('name'), $request->ip());
+
+        return match ($result) {
+            OwnerClaims::LINKED => response()->error('This instance already has an owner. To move it to another organization, register it with a code from that organization.', 409, ['code' => 'instance_linked']),
+            OwnerClaims::TOO_MANY => response()->error('Too many confirmation emails were asked for today. Try again tomorrow.', 429, ['code' => 'too_many_owner_requests']),
+            default => response()->json(['owner' => ['status' => $instance->ownerStatus()]], 202),
+        };
     }
 
     /**
