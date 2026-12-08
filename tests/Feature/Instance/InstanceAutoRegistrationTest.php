@@ -335,6 +335,32 @@ it('gives an organization nobody owns yet no public page', function () {
     $this->getJson('/v1/catalog/publishers/'.$instance->organization->slug)->assertStatus(404);
 })->group('unlinked');
 
+it('takes the organization name with the owner while nobody owns the organization, and never after', function () {
+    $registration = $this->postJson('/v1/instances/register/auto', selfRegistration(['name' => 'Fleetbase']))->assertCreated();
+    $instance = Instance::sole();
+    $slug = $instance->organization->slug;
+    $this->withHeader('Authorization', 'Bearer '.$registration->json('token'));
+
+    $this->putJson('/v1/instances/me/owner', ['email' => 'admin@acme.test', 'organization_name' => 'Acme Logistics'])->assertStatus(202);
+
+    // The name changes; the slug, which nothing shows while the organization is unclaimed, stays.
+    expect($instance->organization->refresh()->name)->toBe('Acme Logistics')
+        ->and($instance->organization->slug)->toBe($slug);
+
+    $this->putJson('/v1/instances/me/owner', ['email' => 'admin@acme.test', 'organization_name' => str_repeat('a', 121)])->assertStatus(422);
+
+    $link = InstanceClaim::open($instance, 'admin@acme.test', null, null)->plainTextToken;
+    $this->flushHeaders();
+    $this->postJson("/v1/instance-claims/{$link}/account", ['name' => 'Pat', 'password' => 'correct-horse-9'])->assertCreated();
+
+    $this->flushHeaders();
+    app('auth')->forgetGuards();
+    $this->withHeader('Authorization', 'Bearer '.$registration->json('token'))
+        ->putJson('/v1/instances/me/owner', ['email' => 'admin@acme.test', 'organization_name' => 'Renamed'])
+        ->assertStatus(409)->assertJsonPath('code', 'instance_linked');
+    expect($instance->organization->refresh()->name)->toBe('Acme Logistics');
+});
+
 it('names an owner later, sends nothing twice in a row, and replaces the link when the address changes', function () {
     $registration = $this->postJson('/v1/instances/register/auto', selfRegistration())->assertCreated();
     $this->withHeader('Authorization', 'Bearer '.$registration->json('token'));

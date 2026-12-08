@@ -227,6 +227,13 @@ class InstanceController extends Controller
 
         $result = $claims->request($instance, (string) $request->input('email'), $request->input('name'), $request->ip());
 
+        // An instance that registered without an owner named its organization after the app; the name it sends
+        // with its owner replaces that, only while the organization has no member whose name it would change.
+        $organizationName = trim((string) $request->input('organization_name'));
+        if ($organizationName !== '' && ! in_array($result, [OwnerClaims::LINKED, OwnerClaims::TOO_MANY], true) && $instance->organization?->isUnclaimed()) {
+            $instance->organization->update(['name' => $organizationName]);
+        }
+
         return match ($result) {
             OwnerClaims::LINKED => response()->error('This instance already has an owner. To move it to another organization, register it with a code from that organization.', 409, ['code' => 'instance_linked']),
             OwnerClaims::TOO_MANY => response()->error('Too many confirmation emails were asked for today. Try again tomorrow.', 429, ['code' => 'too_many_owner_requests']),
