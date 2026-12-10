@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Auth\FleetbaseProvider;
 use App\Auth\SessionGuard;
 use App\Auth\TokenGuard;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -15,6 +16,7 @@ use Illuminate\Support\Facades\Response;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\MessageBag;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Socialite\Facades\Socialite;
 use Stripe\StripeClient;
 
 class AppServiceProvider extends ServiceProvider
@@ -46,6 +48,9 @@ class AppServiceProvider extends ServiceProvider
         $this->registerAuthGuard();
         $this->registerResponseMacros();
         $this->registerRateLimiters();
+
+        // Sign in with Fleetbase: an OpenID Connect driver beside Socialite's own `github`.
+        Socialite::extend('fleetbase', fn () => Socialite::buildProvider(FleetbaseProvider::class, (array) config('services.fleetbase')));
 
         // Package metadata embeds absolute download URLs; pin them behind proxies.
         if ($publicUrl = config('registry.public_url')) {
@@ -91,6 +96,9 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(10)->by($request->ip()),
             Limit::perMinute(5)->by('email:'.strtolower((string) $request->input('email')).':'.$request->ip()),
         ]);
+
+        // The redirect to a sign-in provider and its callback: two requests per sign-in.
+        RateLimiter::for('sso', fn (Request $request) => Limit::perMinute(20)->by($request->ip()));
 
         // GitHub-hosted runners share addresses; a release workflow exchanges once per run.
         RateLimiter::for('oidc', fn (Request $request) => Limit::perMinute(60)->by($request->ip()));

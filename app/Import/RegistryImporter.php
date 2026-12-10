@@ -406,6 +406,8 @@ class RegistryImporter
                 'timezone' => $user->timezone ?? null,
                 'created_at' => $this->date($user->created_at ?? null),
                 'meta' => array_filter(['source' => 'users', 'public_id' => $user->public_id ?? null]),
+                // The `sub` of this user's Fleetbase ID token, so Sign in with Fleetbase reaches the account.
+                'fleetbase_sub' => $user->public_id ?? null,
             ], $user->password ?? null);
 
             if (! $organization) {
@@ -423,7 +425,9 @@ class RegistryImporter
      * Find or create the account for a source person, matched on `source_uuid`. A person
      * whose email already belongs to another account (created in the service, or imported
      * from the other source table) is mapped onto that account without changing it.
-     * Password hashes are copied verbatim (bcrypt, as core-api).
+     * Password hashes are copied verbatim (bcrypt, as core-api). `fleetbase_sub` is set when the
+     * account is created and no other account has it; a later run leaves it as the account has it
+     * (the owner may have disconnected Fleetbase).
      */
     protected function importAccount(string $sourceUuid, string $sourceTable, array $attributes, ?string $passwordHash): Account
     {
@@ -442,6 +446,16 @@ class RegistryImporter
         }
 
         $account ??= new Account;
+
+        $fleetbaseSub = $attributes['fleetbase_sub'] ?? null;
+        unset($attributes['fleetbase_sub']);
+        if (! $account->exists && $fleetbaseSub !== null) {
+            if (Account::withTrashed()->where('fleetbase_sub', $fleetbaseSub)->exists()) {
+                $this->report->anomaly('fleetbase_user_taken', ['fleetbase_sub' => $fleetbaseSub, 'source' => $sourceTable, 'uuid' => $sourceUuid]);
+            } else {
+                $attributes['fleetbase_sub'] = $fleetbaseSub;
+            }
+        }
 
         // Usernames are set once; a taken username is left empty rather than renamed.
         $username = $attributes['username'] ?? null;

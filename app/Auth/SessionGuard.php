@@ -59,7 +59,8 @@ class SessionGuard
     /**
      * Sign the account in on the request's session: revoke the session's previous token,
      * issue a `flbs_` token (plaintext discarded), regenerate the session id and store the
-     * token's uuid. Used by POST /v1/auth/session and Sign in with GitHub.
+     * token's uuid. Used by POST /v1/auth/session, Sign in with GitHub and Sign in
+     * with Fleetbase.
      */
     public static function signIn(Request $request, Account $account, string $via = 'session'): Token
     {

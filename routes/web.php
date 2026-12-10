@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Auth\FleetbaseSignInController;
 use App\Http\Controllers\Auth\GithubSignInController;
 use App\Http\Controllers\Web\AccountPageController;
 use App\Http\Controllers\Web\AdminPageController;
@@ -34,6 +35,13 @@ Route::get('forgot-password', [AccountPageController::class, 'forgotPassword'])-
 Route::middleware('throttle:auth')->group(function () {
     Route::get('auth/github', [GithubSignInController::class, 'redirect'])->name('auth.github');
     Route::get('auth/github/callback', [GithubSignInController::class, 'callback'])->name('auth.github.callback');
+});
+
+// Sign in with Fleetbase (also connects Fleetbase to the signed-in account). One sign-in is two
+// requests, so these have their own limit rather than the form limit of `auth`.
+Route::middleware('throttle:sso')->group(function () {
+    Route::get('auth/fleetbase', [FleetbaseSignInController::class, 'redirect'])->name('auth.fleetbase');
+    Route::get('auth/fleetbase/callback', [FleetbaseSignInController::class, 'callback'])->name('auth.fleetbase.callback');
 });
 
 Route::middleware('auth:web')->group(function () {
