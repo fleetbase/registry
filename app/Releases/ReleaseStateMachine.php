@@ -62,7 +62,7 @@ class ReleaseStateMachine
     public static function assertCan(Release $release, string $action): void
     {
         if (! self::can($release, $action)) {
-            throw InvalidReleaseTransition::make(self::VERBS[$action] ?? $action, str_replace('_', ' ', $release->status));
+            throw InvalidReleaseTransition::make(self::VERBS[$action] ?? $action, $release->status);
         }
     }
 

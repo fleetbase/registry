@@ -118,7 +118,7 @@ it('refuses checkouts that cannot or need not happen', function (Closure $arrang
     }, 422, ''],
     'wrong hosting' => [function ($listing) {
         $listing->forceFill(['hosting' => Extension::HOSTING_CLOUD])->save();
-    }, 422, 'This extension is only available for cloud instances.'],
+    }, 422, 'This extension is only available for Fleetbase Cloud instances.'],
     'publisher buys its own' => [function ($listing, $organization, $instance, $publisher) {
         $instance->forceFill(['organization_uuid' => $publisher->uuid])->save();
 
