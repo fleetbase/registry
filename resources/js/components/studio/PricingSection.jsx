@@ -20,42 +20,89 @@ export function toMinor(value) {
     return minor > 0 ? minor : null;
 }
 
+/** The longest free trial a subscription can offer, in days. */
+export const MAX_TRIAL_DAYS = 30;
+
+/** "14" → 14, "" → 0, or null when it is not a whole number of days from 0 to `max`. */
+export function toTrialDays(value, max = MAX_TRIAL_DAYS) {
+    const text = String(value ?? '').trim();
+    if (text === '') {
+        return 0;
+    }
+    if (!/^\d+$/.test(text)) {
+        return null;
+    }
+    const days = Number(text);
+    return days <= max ? days : null;
+}
+
+const dollars = (minor) => (minor ? (minor / 100).toFixed(2) : '');
+const planAmount = (price, interval) => (price.model === 'subscription' ? (price.plans?.find((plan) => plan.interval === interval)?.amount ?? null) : null);
+
 /**
- * Pricing: Free or a one-time licence, with an optional sale price. Saved on its own
+ * Pricing: Free, a one-time licence with an optional sale price, or a subscription with a
+ * monthly price, a yearly price or both and an optional free trial. Saved on its own
  * (`PUT …/price`), which mirrors it to Stripe. Paid pricing needs the organization's Stripe
- * account (Studio → Payouts); the service answers 422 until then.
+ * account (Studio → Payouts); the service answers 422 until then. The subscription option shows
+ * when the registry sells subscriptions, or when the listing already is one.
  */
 export default function PricingSection({ extension }) {
     const toast = useToast();
-    const fee = (usePage().props.commerce?.fee_bps ?? FEE * 10000) / 10000;
+    const { commerce } = usePage().props;
+    const fee = (commerce?.fee_bps ?? FEE * 10000) / 10000;
     const price = extension.price ?? { model: 'free', amount: 0, currency: 'USD' };
-    const [model, setModel] = useState(price.model === 'one_time' ? 'one_time' : 'free');
-    const [amount, setAmount] = useState(price.model === 'one_time' && price.amount ? (price.amount / 100).toFixed(2) : '');
+    const saved = ['one_time', 'subscription'].includes(price.model) ? price.model : 'free';
+    const [model, setModel] = useState(saved);
+    const [amount, setAmount] = useState(price.model === 'one_time' ? dollars(price.amount) : '');
     // Every listing is priced, sold and paid out in USD.
     const currency = 'USD';
-    const [sale, setSale] = useState(price.sale_amount ? (price.sale_amount / 100).toFixed(2) : '');
+    const [sale, setSale] = useState(dollars(price.sale_amount));
     const [onSale, setOnSale] = useState(Boolean(price.on_sale));
+    const [monthly, setMonthly] = useState(dollars(planAmount(price, 'month')));
+    const [yearly, setYearly] = useState(dollars(planAmount(price, 'year')));
+    const [trial, setTrial] = useState(price.model === 'subscription' && price.trial_days ? String(price.trial_days) : '');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(null);
 
     const minor = toMinor(amount);
     const saleMinor = toMinor(sale);
+    const monthlyMinor = toMinor(monthly);
+    const yearlyMinor = toMinor(yearly);
+    const trialDays = toTrialDays(trial);
+    // The plans as the service takes them, monthly first; a field error names a plan by its place here.
+    const plans = [
+        ['month', monthlyMinor],
+        ['year', yearlyMinor],
+    ]
+        .filter(([, value]) => value !== null)
+        .map(([interval, value]) => ({ interval, amount: value }));
+    const filled = (text, value) => text.trim() === '' || value !== null;
+
     const changed =
-        model !== (price.model === 'one_time' ? 'one_time' : 'free') ||
+        model !== saved ||
         (model === 'one_time' &&
-            (minor !== price.amount || currency !== price.currency || (saleMinor ?? null) !== (price.sale_amount ?? null) || (onSale && saleMinor !== null) !== Boolean(price.on_sale)));
-    const valid = model === 'free' || (minor !== null && (sale.trim() === '' || (saleMinor !== null && saleMinor < minor)));
+            (minor !== price.amount || currency !== price.currency || (saleMinor ?? null) !== (price.sale_amount ?? null) || (onSale && saleMinor !== null) !== Boolean(price.on_sale))) ||
+        (model === 'subscription' && (monthlyMinor !== planAmount(price, 'month') || yearlyMinor !== planAmount(price, 'year') || trialDays !== (price.trial_days ?? 0)));
+    const valid =
+        model === 'free' ||
+        (model === 'one_time' && minor !== null && (sale.trim() === '' || (saleMinor !== null && saleMinor < minor))) ||
+        (model === 'subscription' && plans.length > 0 && filled(monthly, monthlyMinor) && filled(yearly, yearlyMinor) && trialDays !== null);
     const net = (value) => money(Math.round(value * (1 - fee)), currency);
     const percent = `${Math.round(fee * 1000) / 10}%`;
+    const saving = monthlyMinor !== null && yearlyMinor !== null ? monthlyMinor * 12 - yearlyMinor : 0;
+
+    function body() {
+        if (model === 'subscription') {
+            return { model, currency, plans, trial_days: trialDays };
+        }
+        return model === 'free' ? { model: 'free' } : { model, amount: minor, currency, sale_amount: saleMinor, on_sale: saleMinor !== null && onSale };
+    }
 
     async function save() {
         setBusy(true);
         setError(null);
         try {
-            await api.put(
-                `/publisher/extensions/${extension.slug}/price`,
-                model === 'free' ? { model: 'free' } : { model, amount: minor, currency, sale_amount: saleMinor, on_sale: saleMinor !== null && onSale }
-            );
+            await api.put(`/publisher/extensions/${extension.slug}/price`, body());
             router.reload({ only: ['extension'] });
             toast('Price saved.');
         } catch (e) {
@@ -65,8 +112,18 @@ export default function PricingSection({ extension }) {
         }
     }
 
+    const options = [
+        { value: 'free', label: 'Free' },
+        { value: 'one_time', label: 'One-time licence' },
+        ...(commerce?.subscriptions || saved === 'subscription' ? [{ value: 'subscription', label: 'Subscription' }] : []),
+    ];
     const fieldError = (key) => error?.field?.(key) ?? null;
-    const general = error && !Object.keys(error.fields ?? {}).length ? error.message : null;
+    // A refused model (subscriptions switched off) has no field of its own to sit under.
+    const general = error ? (fieldError('model') ?? (Object.keys(error.fields ?? {}).length ? null : error.message)) : null;
+    const planError = (interval) => {
+        const index = plans.findIndex((plan) => plan.interval === interval);
+        return (index < 0 ? null : (fieldError(`plans.${index}.amount`) ?? fieldError(`plans.${index}.interval`))) ?? null;
+    };
 
     return (
         <section id="s-pricing" className="sd-sec card" aria-labelledby="h-price">
@@ -85,10 +142,7 @@ export default function PricingSection({ extension }) {
                         setModel(value);
                         setError(null);
                     }}
-                    options={[
-                        { value: 'free', label: 'Free' },
-                        { value: 'one_time', label: 'One-time licence' },
-                    ]}
+                    options={options}
                 />
                 {model === 'one_time' && (
                     <div className="grid2">
@@ -135,6 +189,79 @@ export default function PricingSection({ extension }) {
                             <input type="checkbox" checked={onSale && saleMinor !== null} disabled={saleMinor === null} onChange={(e) => setOnSale(e.target.checked)} />
                             On sale now
                         </label>
+                    </div>
+                )}
+                {model === 'subscription' && (
+                    <div className="grid2" data-subscription>
+                        <Field
+                            label="Monthly price (USD)"
+                            optional={yearlyMinor !== null}
+                            error={planError('month') ?? (plans.length === 0 ? fieldError('plans') : null)}
+                            help={
+                                monthlyMinor
+                                    ? `You receive about ${net(monthlyMinor)} a month per subscriber after Fleetbase’s ${percent} fee, plus any tax collected.`
+                                    : 'What a subscriber pays each month, before tax. Set this, a yearly price, or both.'
+                            }
+                        >
+                            {(id, aria) => (
+                                <input
+                                    id={id}
+                                    {...aria}
+                                    className="input num"
+                                    inputMode="decimal"
+                                    value={monthly}
+                                    onChange={(e) => setMonthly(e.target.value)}
+                                    placeholder="19.00"
+                                    autoComplete="off"
+                                />
+                            )}
+                        </Field>
+                        <Field
+                            label="Yearly price (USD)"
+                            optional={monthlyMinor !== null}
+                            error={planError('year')}
+                            help={
+                                yearlyMinor
+                                    ? `You receive about ${net(yearlyMinor)} a year per subscriber.${saving > 0 ? ` Subscribers save ${money(saving, currency)} a year against monthly.` : ''}`
+                                    : 'What a subscriber pays once a year, before tax.'
+                            }
+                        >
+                            {(id, aria) => (
+                                <input
+                                    id={id}
+                                    {...aria}
+                                    className="input num"
+                                    inputMode="decimal"
+                                    value={yearly}
+                                    onChange={(e) => setYearly(e.target.value)}
+                                    placeholder="190.00"
+                                    autoComplete="off"
+                                />
+                            )}
+                        </Field>
+                        <Field
+                            label="Free trial (days)"
+                            optional
+                            error={fieldError('trial_days') ?? (trialDays === null ? `A free trial lasts ${MAX_TRIAL_DAYS} days at most.` : null)}
+                            help={
+                                trialDays
+                                    ? `New subscribers are first charged after ${trialDays} ${trialDays === 1 ? 'day' : 'days'}.`
+                                    : `Up to ${MAX_TRIAL_DAYS} days. Leave empty for no trial.`
+                            }
+                        >
+                            {(id, aria) => (
+                                <input
+                                    id={id}
+                                    {...aria}
+                                    className="input num"
+                                    inputMode="numeric"
+                                    value={trial}
+                                    onChange={(e) => setTrial(e.target.value)}
+                                    placeholder="14"
+                                    autoComplete="off"
+                                />
+                            )}
+                        </Field>
                     </div>
                 )}
                 {general ? (

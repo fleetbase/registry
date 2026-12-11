@@ -264,10 +264,11 @@ class ExtensionController extends PublisherController
     }
 
     /**
-     * PUT /v1/publisher/extensions/{slug}/price — `{model, amount, currency}`. Paid pricing
-     * needs the organization's Stripe Connect account. The price takes effect at once; under
-     * D6 a price that differs from the last release's snapshot sends the next release to
-     * human review.
+     * PUT /v1/publisher/extensions/{slug}/price — `{model, amount, currency}`, or for a
+     * subscription `{model, plans, trial_days}`. Paid pricing needs the organization's Stripe
+     * Connect account. The price takes effect at once for new buyers (running subscriptions keep
+     * the price they started on); under D6 a price that differs from the last release's snapshot
+     * sends the next release to human review.
      */
     public function price(UpdatePriceRequest $request, PriceCatalog $catalog, string $slug): PublisherExtensionResource
     {
@@ -278,15 +279,19 @@ class ExtensionController extends PublisherController
             throw new UnprocessableEntityHttpException("Set up payouts for {$extension->organization?->name} before charging for an extension.");
         }
 
-        $attributes = $model === Price::MODEL_FREE
-            ? ['model' => Price::MODEL_FREE, 'amount' => 0, 'currency' => Price::CURRENCY, 'on_sale' => false, 'sale_amount' => null]
-            : [
+        // Plan columns are cleared unless the price is a subscription.
+        $noPlans = ['interval' => null, 'interval_count' => null, 'yearly_amount' => null, 'trial_days' => null];
+        $attributes = match ($model) {
+            Price::MODEL_FREE => ['model' => Price::MODEL_FREE, 'amount' => 0, 'currency' => Price::CURRENCY, 'on_sale' => false, 'sale_amount' => null] + $noPlans,
+            Price::MODEL_SUBSCRIPTION => $this->subscriptionAttributes($request),
+            default => [
                 'model' => $model,
                 'amount' => (int) $request->input('amount'),
                 'currency' => Price::CURRENCY,
                 'sale_amount' => $request->filled('sale_amount') ? (int) $request->input('sale_amount') : null,
                 'on_sale' => $request->filled('sale_amount') && $request->boolean('on_sale'),
-            ];
+            ] + $noPlans,
+        };
 
         $before = $extension->price ? (new PriceResource($extension->price))->resolve($request) : null;
         $price = $extension->price ?? $extension->price()->make();
@@ -308,6 +313,29 @@ class ExtensionController extends PublisherController
         }
 
         return new PublisherExtensionResource($extension->fresh(self::DETAIL));
+    }
+
+    /**
+     * A subscription's columns: the first plan (monthly when there are two) in `amount` and
+     * `interval`, a yearly plan beside a monthly one in `yearly_amount`. No sale price.
+     */
+    protected function subscriptionAttributes(UpdatePriceRequest $request): array
+    {
+        $amounts = $request->planAmounts();
+        $monthly = $amounts[Price::INTERVAL_MONTH] ?? null;
+        $yearly = $amounts[Price::INTERVAL_YEAR] ?? null;
+
+        return [
+            'model' => Price::MODEL_SUBSCRIPTION,
+            'amount' => $monthly ?? $yearly,
+            'currency' => Price::CURRENCY,
+            'sale_amount' => null,
+            'on_sale' => false,
+            'interval' => $monthly !== null ? Price::INTERVAL_MONTH : Price::INTERVAL_YEAR,
+            'interval_count' => 1,
+            'yearly_amount' => $monthly !== null ? $yearly : null,
+            'trial_days' => (int) $request->input('trial_days') ?: null,
+        ];
     }
 
     /**

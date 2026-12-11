@@ -227,6 +227,7 @@ likely to change, with their values in `.env.example`:
 | `STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET` | empty | Turns on commerce. Commerce routes answer 503 until `STRIPE_SECRET` is set. See [Commerce](docs/commerce.md) |
 | `REGISTRY_FACILITATOR_FEE_BPS` | `1000` | The fee kept on each sale, in basis points (1000 is 10%) |
 | `REGISTRY_LICENCE_MAX_ACTIVATIONS` | `5` | Seats on a paid licence |
+| `REGISTRY_SUBSCRIPTIONS` | `false` | Lets publishers price listings as subscriptions (monthly, yearly or both). Leave off until subscription checkout is deployed |
 | `REGISTRY_SECRETS_SCANNER` | `auto` | `auto` runs the built-in rules and gitleaks when its binary is installed; `builtin`; or `off` |
 | `REGISTRY_MAX_BUNDLE_BYTES`, `REGISTRY_MAX_DIST_BYTES` | 50 MB, 100 MB | Upload limits for an archive and for a prebuilt engine |
 | `REGISTRY_CATALOG_CACHE_SECONDS` | `60` | How long catalog responses are cached |

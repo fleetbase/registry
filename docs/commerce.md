@@ -24,6 +24,7 @@ mirrors every paid price that has no Stripe price yet (checkout also does this l
 | `REGISTRY_CHECKOUT_EXPIRES_MINUTES` | `60` | How long a Checkout Session stays open (30 to 1440) |
 | `REGISTRY_CONNECT_COUNTRY` | none | One country for every new Connect account. Empty: the publisher chooses (`country` on `POST …/stripe/account`, asked on the Payouts page). Stripe cannot change an account's country, and without one it would use the platform's |
 | `REGISTRY_COMMERCE_NOTIFY` | none | Comma-separated emails told about new disputes |
+| `REGISTRY_SUBSCRIPTIONS` | `false` | Lets publishers price a listing as a subscription. Leave it off until subscription checkout is deployed: a subscription listing cannot be bought before then |
 
 **How money moves.** A Checkout Session is a destination charge: the buyer pays the platform,
 `application_fee_amount` (the facilitator fee in effect when the session starts, on the price
@@ -41,6 +42,17 @@ currency at payout. A listing still carrying another currency (an import) cannot
 publisher sets a USD price. One Stripe product per listing on the platform account, the regular
 price, and the sale price as a second Stripe price; `on_sale` decides which one Checkout charges.
 Stripe prices cannot change, so a new amount creates a new price and archives the old one.
+
+**Subscription prices.** With `REGISTRY_SUBSCRIPTIONS` on, a listing can be priced as a subscription
+instead of a one-time licence: a monthly plan, a yearly plan or both, and a free trial of up to 30
+days. It is still one `prices` row and one Stripe product. `amount`, `interval` and
+`stripe_price_id` hold the first plan (monthly when there are two, otherwise the only one);
+`yearly_amount` and `stripe_yearly_price_id` hold a yearly plan offered beside a monthly one. Each
+plan is a recurring Stripe price billed once per interval. A subscription has no sale price.
+Changing a plan's amount replaces that plan's Stripe price only; moving a listing between one-time
+and subscription replaces every price. Archived Stripe prices keep billing the subscriptions already
+on them. This release only stores and shows subscription prices: one-time checkout refuses a
+subscription listing (422), and paid installs of it stay closed until subscription checkout exists.
 
 **Licences and seats.** A purchase gives the buyer organization one paid licence with 5 seats.
 A seat is one Fleetbase instance registered to that organization: installing on an instance
