@@ -139,7 +139,7 @@ How `GET /v1/instances/me/compatibility` decides:
   console ships) adds `dist: {built_against, compatible, reasons}` for the release the action
   points at, compared like the installer's host-modules check (`policy=minor` by default, or
   `exact`, `major`). A dist that does not fit never blocks: the installer rebuilds the engine.
-- Private extensions (once `extensions.visibility` exists) are described only to their own
+- Private extensions are described only to their own
   organization's instances and to organizations with an active licence; other instances get
   `{id, slug, name: null}` with `action: blocked`, `reason: no_access` and no release data.
   Staff see everything.

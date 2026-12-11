@@ -40,7 +40,13 @@ Idempotency: every imported row stores the uuid of its source row in `source_uui
 re-runs match on it and update in place; an unchanged source produces only "unchanged"
 counts. Slugs, usernames and paid seat counts are set on first import and then left alone.
 Tarballs already copied with a checksum are not copied again; a release imported as yanked
-is restored when its tarball becomes retrievable. An account whose email already belongs to
+is restored when its tarball becomes retrievable.
+
+Imported releases keep only the source bundle: they have no engine or API archive, so the npm
+and Composer feeds do not serve them and instances cannot install them. An imported listing
+becomes installable when its publisher publishes a new release. Imported purchases record no
+Stripe fee: `fee_amount` and `net_amount` are 0 and `meta.fees_unknown` is set, so analytics,
+payouts and Finance show a fee and net of 0 for them. An account whose email already belongs to
 another account (created in the service, or imported from the other source table) is mapped
 onto it and never overwritten.
 

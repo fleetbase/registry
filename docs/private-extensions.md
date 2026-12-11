@@ -28,6 +28,8 @@ reach the platform organization's private listings, by link or on install. Witho
 
 **Grants** are `licences` of kind `grant`: access at no charge, given by the owning organization's owners and
 admins (Studio → Access, or the publisher API) or by staff (`/v1/admin/extensions/{slug}/access`).
+An organization created by a self-registered instance whose owner has not confirmed it yet
+cannot be given a grant (422) until the owner confirms.
 A grant can be limited to some of the organization's instances (`licences.instance_uuids`): then
 only those instance tokens see, download or install it, and the organization's personal tokens
 do not. A grant can have seats (`max_activations`) and an expiry. Revoking one refuses the next
@@ -43,7 +45,9 @@ metadata response carries `Vary: Authorization`; a CDN in front of `/v1/catalog`
 `/composer` must forward `Authorization` (or bypass its cache when the header is present),
 otherwise instances never see their private listings through it.
 
-**Instances.** A console's Discover does not show private listings. A granted organization
+**Instances.** An instance that registered itself and whose owner has not confirmed it yet sees
+public listings only, whatever its organization has been given (`Viewer::forInstance`).
+A console's Discover does not show private listings. A granted organization
 opens one by its link, and it then shows under Installed: the bridge sends its instance token
 on catalog calls. `POST /v1/instances/me/installs` claims a
 seat on the grant; `GET /v1/instances/me/updates` reports `access: false` and no `latest` for a
