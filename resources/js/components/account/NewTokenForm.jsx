@@ -86,7 +86,7 @@ export default function NewTokenForm({ organizations = [], isStaff = false, init
                     <Field label="Name" error={errors.name} help="Where it will be used, so you can revoke the right one later.">
                         {(id, aria) => <input id={id} {...aria} className={`input ${errors.name ? 'is-error' : ''}`} placeholder="GitHub Actions: publish" value={name} onChange={(event) => setName(event.target.value)} autoFocus />}
                     </Field>
-                    <Field label="Acts for" error={errors.organization} help="Pinning limits the damage if it leaks.">
+                    <Field label="Acts for" error={errors.organization} help="A pinned token, and any token it creates, acts for that organization only.">
                         {(id, aria) => (
                             <select id={id} {...aria} className="select" value={organization} onChange={(event) => setOrganization(event.target.value)}>
                                 {organizations.map((item) => (
