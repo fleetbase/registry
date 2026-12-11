@@ -101,6 +101,15 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('instance-register', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
 
+        // No code and no account stand behind a self-registration, so it is held per address.
+        RateLimiter::for('instance-auto-register', fn (Request $request) => [
+            Limit::perMinute(max(1, (int) config('registry.instances.auto_register_per_minute', 5)))->by('auto-register:'.$request->ip()),
+            Limit::perDay(max(1, (int) config('registry.instances.auto_register_per_day', 30)))->by('auto-register-day:'.$request->ip()),
+        ]);
+
+        // Opening a confirmation link, creating the account behind it, confirming and declining.
+        RateLimiter::for('instance-claim', fn (Request $request) => Limit::perMinute(20)->by($request->ip()));
+
         RateLimiter::for('publish', fn (Request $request) => Limit::perMinute(120)->by($request->user()?->uuid ?: $request->ip()));
 
         // Release uploads carry up to two 50 MB archives and a dist.

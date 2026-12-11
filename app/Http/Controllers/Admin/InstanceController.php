@@ -41,10 +41,11 @@ class InstanceController extends Controller
     public const EVENT_LIMIT = 20;
 
     /**
-     * GET /v1/admin/instances[?q=&kind=&status=&organization=&stale=&page=&per_page=] — most
+     * GET /v1/admin/instances[?q=&kind=&status=&organization=&stale=&unlinked=&page=&per_page=] — most
      * recently seen first, never-seen last. `q` matches the name, the host or an `inst_` id;
      * `organization` is a slug or `org_` id; `stale=1` keeps instances not seen for
-     * STALE_AFTER_DAYS days.
+     * STALE_AFTER_DAYS days; `unlinked=1` keeps instances that registered themselves and whose
+     * owner has not confirmed.
      */
     public function index(Request $request): JsonResponse
     {
@@ -54,6 +55,7 @@ class InstanceController extends Controller
             'status' => ['nullable', 'string', Rule::in([Instance::STATUS_ACTIVE, Instance::STATUS_REVOKED])],
             'organization' => ['nullable', 'string', 'max:191'],
             'stale' => ['nullable', 'boolean'],
+            'unlinked' => ['nullable', 'boolean'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
@@ -63,6 +65,8 @@ class InstanceController extends Controller
                 'installs' => fn (Builder $q) => $q->where('status', Install::STATUS_INSTALLED),
                 'activations' => fn (Builder $q) => $q->whereNull('deactivated_at'),
             ])
+            ->withExists(['claims as owner_pending' => fn (Builder $q) => $q->live()])
+            ->when($request->boolean('unlinked'), fn (Builder $q) => $q->whereNull('linked_at'))
             ->when($request->filled('q'), fn (Builder $q) => $this->search($q, (string) $request->input('q'), ['name', 'host']))
             ->when($request->input('kind'), fn (Builder $q, $kind) => $q->where('kind', $kind))
             ->when($request->input('status') === Instance::STATUS_ACTIVE, fn (Builder $q) => $q->where('status', Instance::STATUS_ACTIVE)->whereNull('deleted_at'))
@@ -93,6 +97,7 @@ class InstanceController extends Controller
                 'installs' => fn (Builder $q) => $q->where('status', Install::STATUS_INSTALLED),
                 'activations' => fn (Builder $q) => $q->whereNull('deactivated_at'),
             ])
+            ->withExists(['claims as owner_pending' => fn (Builder $q) => $q->live()])
             ->first();
 
         if ($found === null) {

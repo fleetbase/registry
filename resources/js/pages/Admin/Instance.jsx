@@ -63,6 +63,13 @@ export default function Instance({ instance }) {
                             {instance.last_seen_at ? `This instance last called the registry ${timeAgo(instance.last_seen_at, now)}.` : 'This instance has never called the registry since it registered.'}
                         </Note>
                     )}
+                    {instance.linked === false && (
+                        <Note tone="you" data-unlinked>
+                            {instance.owner_status === 'pending'
+                                ? 'This instance registered itself and its owner has not confirmed yet: a link was emailed to the administrator it named. Until then it installs free public extensions only, and its organization has no members.'
+                                : 'This instance registered itself and has no owner: nobody was asked, or the link expired or was declined. It installs free public extensions only, and its organization has no members.'}
+                        </Note>
+                    )}
                     {instance.is_platform && <Note tone="info">The Fleetbase Cloud instance serves every cloud company. Each install below is for the company named beside it.</Note>}
 
                     <section className="card card-pad" aria-label="Details">

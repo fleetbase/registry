@@ -124,10 +124,13 @@ sends it to a staff reviewer or approves it on the spot. A published release app
 catalog and in npm and Composer metadata at once. See
 [Listings, releases and review](docs/releases.md).
 
-**Installing.** An organization owner mints a registration code and pastes it into their Fleetbase
-instance, which exchanges it for an instance token. From then on the console reads the catalog,
-downloads packages, and reports each install, update and uninstall. Installing claims a seat on
-the organization's licence. See [Instance API](docs/instances.md).
+**Installing.** A Fleetbase instance registers itself with the registry: it gets an instance token
+at once and installs free extensions straight away. Its first administrator is emailed a link that
+creates their registry account and makes them the owner of the instance's organization, which
+buying and private extensions need. An organization owner can instead mint a registration code and
+paste it into the instance. From then on the console reads the catalog, downloads packages, and
+reports each install, update and uninstall. Installing claims a seat on the organization's licence.
+See [Instance API](docs/instances.md).
 
 **Tokens.** Every credential is a prefixed random token, stored only as a SHA-256 hash.
 
@@ -230,6 +233,7 @@ likely to change, with their values in `.env.example`:
 | `REGISTRY_OIDC_AUDIENCE` | the registry's host | The audience GitHub Actions tokens must carry |
 | `REGISTRY_MAINTENANCE` | `false` | Pauses publishing and checkout with a 503 |
 | `REGISTRY_CLOUD_PLATFORM_SECRET` | empty | Lets Fleetbase Cloud register itself as one multi-tenant instance. Leave empty anywhere else |
+| `REGISTRY_INSTANCE_AUTO_REGISTER` | `true` | Instances register themselves without a code (`POST /v1/instances/register/auto`); `false` leaves only registration codes. Limits and the confirmation link's lifetime: `REGISTRY_INSTANCE_AUTO_REGISTER_PER_MINUTE` (5), `_PER_DAY` (30), `REGISTRY_INSTANCE_CLAIM_DAYS` (7), `REGISTRY_INSTANCE_CLAIM_EMAILS_PER_ADDRESS` (3), `REGISTRY_INSTANCE_CLAIM_EMAILS_PER_INSTANCE` (5). See [docs/instances.md](docs/instances.md#self-registration) |
 
 The `@fleetbase` npm scope and the `fleetbase` Composer vendor are reserved for organizations
 flagged as staff (`php artisan registry:staff <organization>`). The same flag gives an
@@ -436,7 +440,7 @@ Anything that is not a release still deploys with a push to `deploy/<stack>`.
 | [HTTP API reference](docs/api.md) | Conventions, accounts and tokens, the public catalog, the publisher API, the admin API, maintenance mode |
 | [Packages: npm and Composer](docs/packages.md) | Package endpoints, client setup, the licence gate, storage, reserved namespaces |
 | [Listings, releases and review](docs/releases.md) | Listings from `extension.json`, upload rules, the checks, release states, the review policy |
-| [Instance API](docs/instances.md) | Registration and re-registration, updates, pre-upgrade compatibility, install rules, Fleetbase Cloud |
+| [Instance API](docs/instances.md) | Self-registration and owner confirmation, registration codes and re-registration, updates, pre-upgrade compatibility, install rules, Fleetbase Cloud |
 | [Private extensions](docs/private-extensions.md) | Visibility, access grants, caching, review |
 | [Trusted publishing](docs/trusted-publishing.md) | Publishing from GitHub Actions with OIDC |
 | [Commerce](docs/commerce.md) | Stripe setup, how money moves, prices, licences and seats, payouts, refunds, webhooks, instance checkout |

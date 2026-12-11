@@ -51,6 +51,14 @@ class AdminInstanceResource extends FleetbaseResource
             'api_version' => $instance->api_version,
             // A removed instance cannot sign in either: it reads as revoked.
             'status' => $instance->trashed() ? Instance::STATUS_REVOKED : $instance->status,
+            // False for an instance that registered itself until its owner confirms from the emailed
+            // link; `owner_status` is then `pending` (a link is out) or `none`. Never the address.
+            'linked' => $instance->isLinked(),
+            'owner_status' => match (true) {
+                $instance->isLinked() => Instance::OWNER_CONFIRMED,
+                isset($instance->owner_pending) => $instance->owner_pending ? Instance::OWNER_PENDING : Instance::OWNER_NONE,
+                default => $instance->ownerStatus(),
+            },
             'organization' => $this->whenLoaded('organization', fn () => AdminRefs::organization($instance->organization)),
             'installs_count' => $this->whenCounted('installs', fn () => (int) $instance->installs_count),
             'seats_count' => $this->whenCounted('activations', fn () => (int) $instance->activations_count),

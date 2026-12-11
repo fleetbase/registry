@@ -23,7 +23,7 @@ use Inertia\Response;
 class AdminPageController extends WebController
 {
     /**
-     * GET /admin/instances[?q=&kind=&status=&organization=&stale=&page=] — every instance, most
+     * GET /admin/instances[?q=&kind=&status=&organization=&stale=&unlinked=&page=] — every instance, most
      * recently seen first. A filter the API would refuse is dropped rather than shown as an error.
      */
     public function instances(Request $request): Response
@@ -35,6 +35,7 @@ class AdminPageController extends WebController
             'status' => [Instance::STATUS_ACTIVE, Instance::STATUS_REVOKED],
             'organization' => 'text',
             'stale' => 'flag',
+            'unlinked' => 'flag',
         ]);
 
         return Inertia::render('Admin/Instances', [
