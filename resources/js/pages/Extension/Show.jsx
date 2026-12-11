@@ -80,7 +80,7 @@ export default function ExtensionShow({ extension, releases, compatibility }) {
                                 </Link>
                             )}
                             {extension.publisher?.is_verified && <Verified />}
-                            {latest && <Reviewed />}
+                            {latest?.reviewed && <Reviewed />}
                         </div>
                         <div className="row wrapflex small muted num" style={{ gap: 16 }}>
                             {latest && (

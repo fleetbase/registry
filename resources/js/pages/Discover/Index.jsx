@@ -273,7 +273,7 @@ export default function Discover({ filters, results, categories }) {
                     <section className="row wrapflex between card card-pad" style={{ background: 'var(--accent-soft)', borderColor: 'var(--accent-line)', gap: 16 }}>
                         <div className="col" style={{ gap: 6, maxWidth: 640 }}>
                             <h2 className="h3">Build for fleets everywhere</h2>
-                            <p className="ink2">Publish your extension with one command. Each release is checked automatically and reviewed before it’s published.</p>
+                            <p className="ink2">Publish your extension with one command. Every release is checked automatically; a person at Fleetbase reviews your first release and any change to its packages, price, permissions or owner.</p>
                         </div>
                         <div className="row wrapflex">
                             <Link href="/studio" className="btn btn-primary">

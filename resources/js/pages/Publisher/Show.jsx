@@ -21,7 +21,7 @@ export default function PublisherShow({ publisher }) {
     const count = publisher.extensions_count ?? extensions.length;
     const since = publisher.created_at ? new Date(publisher.created_at).getFullYear() : null;
     // Every published release passed review; count the listings whose latest release is live.
-    const reviewed = extensions.filter((extension) => extension.latest_release?.status === 'published').length;
+    const reviewed = extensions.filter((extension) => extension.latest_release?.reviewed).length;
     const website = publisher.website && /^https?:\/\//i.test(publisher.website) ? publisher.website : null;
 
     return (
@@ -104,8 +104,8 @@ export default function PublisherShow({ publisher }) {
                                 </div>
                                 {extensions.length > 0 && (
                                     <div className="row between" style={{ gap: 12 }}>
-                                        <dt className="muted">Reviewed releases</dt>
-                                        <dd style={{ margin: 0 }}>{reviewed === extensions.length ? `All ${reviewed} latest` : `${reviewed} of ${extensions.length} latest`}</dd>
+                                        <dt className="muted">Reviewed by Fleetbase</dt>
+                                        <dd style={{ margin: 0 }}>{reviewed === extensions.length ? `All ${reviewed} latest releases` : `${reviewed} of ${extensions.length} latest releases`}</dd>
                                     </div>
                                 )}
                                 {website && (

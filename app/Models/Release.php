@@ -122,6 +122,37 @@ class Release extends Model
         return $this->hasMany(Review::class, 'release_uuid', 'uuid')->orderBy('created_at')->orderBy('id');
     }
 
+    /**
+     * Adds `reviewed_by_staff`: whether a person at Fleetbase approved the release.
+     */
+    public function scopeWithStaffReview(Builder $query): Builder
+    {
+        return $query->withExists(['reviews as reviewed_by_staff' => fn (Builder $q) => $q
+            ->where('action', Review::ACTION_APPROVE)
+            ->where('actor', Review::ACTOR_STAFF)]);
+    }
+
+    /**
+     * Whether a person at Fleetbase approved this release (the website's "Reviewed" mark). Most
+     * later releases are approved by the review policy without a person (`system`). A release
+     * imported from the old registry went through that registry's review.
+     */
+    public function wasReviewedByStaff(): bool
+    {
+        if ($this->source_uuid !== null) {
+            return true;
+        }
+
+        if (array_key_exists('reviewed_by_staff', $this->attributes)) {
+            return (bool) $this->attributes['reviewed_by_staff'];
+        }
+
+        return $this->reviews()
+            ->where('action', Review::ACTION_APPROVE)
+            ->where('actor', Review::ACTOR_STAFF)
+            ->exists();
+    }
+
     public function scopePublished(Builder $query): Builder
     {
         return $query->where('status', self::STATUS_PUBLISHED);
