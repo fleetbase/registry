@@ -27,12 +27,19 @@ class PurchaseController extends Controller
      * POST /v1/instances/me/purchases/checkout — a hosted Checkout Session for the instance's
      * organization (the company's, when the cloud instance acts for one). The return and cancel
      * URLs must be on the instance's registered host or its domain. Answers 201 with the hand-off
-     * id and Stripe's URL.
+     * id and Stripe's URL. An unlinked instance (registered itself, owner not confirmed) is 403
+     * `instance_unlinked`.
      */
     public function checkout(StartCheckoutRequest $request, CheckoutSessions $sessions): JsonResponse
     {
         /** @var Instance $instance */
         $instance = $request->user();
+
+        // An instance that registered itself buys nothing until its owner confirms: the licence
+        // would belong to an organization nobody can sign in to.
+        if (! $instance->isLinked()) {
+            return response()->error('Confirm who owns this instance before buying extensions: open the link the registry emailed to its administrator, or send it again from the Extensions page.', 403, ['code' => 'instance_unlinked']);
+        }
 
         $extension = Extension::findByIdentifier($request->input('extension'));
         if (! $extension || ! app(ExtensionAccess::class)->canSee(Viewer::forInstance($instance), $extension)) {

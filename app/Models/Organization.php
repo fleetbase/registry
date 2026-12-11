@@ -81,6 +81,16 @@ class Organization extends Model
         return $this->hasMany(Licence::class, 'organization_uuid', 'uuid');
     }
 
+    /**
+     * Made for an instance that registered itself, and nobody has confirmed they own it yet: it
+     * has no members. It holds the instance's free licences and installs; it cannot buy, and
+     * cannot be granted access to an extension.
+     */
+    public function isUnclaimed(): bool
+    {
+        return ($this->meta['auto_registered'] ?? false) === true && ! $this->memberships()->exists();
+    }
+
     public function isStaff(): bool
     {
         return $this->is_staff === true;

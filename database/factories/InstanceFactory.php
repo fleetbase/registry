@@ -25,4 +25,12 @@ class InstanceFactory extends Factory
             'status' => 'active',
         ];
     }
+
+    /**
+     * An instance that registered itself and whose owner has not confirmed.
+     */
+    public function unlinked(): static
+    {
+        return $this->state(['linked_at' => null]);
+    }
 }

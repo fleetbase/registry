@@ -4,6 +4,7 @@ use App\Http\Controllers\Auth\GithubSignInController;
 use App\Http\Controllers\Web\AccountPageController;
 use App\Http\Controllers\Web\AdminPageController;
 use App\Http\Controllers\Web\CatalogPageController;
+use App\Http\Controllers\Web\InstanceLinkPageController;
 use App\Http\Controllers\Web\ReviewPageController;
 use App\Http\Controllers\Web\StudioPageController;
 use Illuminate\Support\Facades\Route;
@@ -29,6 +30,9 @@ Route::get('sign-in', [AccountPageController::class, 'signIn'])->name('login');
 Route::get('register', [AccountPageController::class, 'register'])->name('register');
 Route::get('verify', [AccountPageController::class, 'verify'])->name('verify');
 Route::get('forgot-password', [AccountPageController::class, 'forgotPassword'])->name('password.request');
+
+// The link emailed to the administrator of an instance that registered itself.
+Route::get('instances/link/{token}', [InstanceLinkPageController::class, 'show'])->middleware('throttle:instance-claim')->name('instances.link');
 
 // Sign in with GitHub (also connects GitHub to the signed-in account).
 Route::middleware('throttle:auth')->group(function () {

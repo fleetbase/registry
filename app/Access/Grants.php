@@ -53,6 +53,10 @@ class Grants
             throw ValidationException::withMessages(['organization' => "{$organization->name} owns this extension; it needs no grant."]);
         }
 
+        if ($organization->isUnclaimed()) {
+            throw ValidationException::withMessages(['organization' => "{$organization->name} belongs to an instance whose owner has not confirmed yet; it can be given access once they have."]);
+        }
+
         $instances = $this->instanceUuids($organization, $input['instances'] ?? null);
 
         $licence = DB::transaction(function () use ($extension, $organization, $input, $instances) {

@@ -88,6 +88,25 @@ return [
         'offer_days' => (int) env('REGISTRY_TRANSFER_OFFER_DAYS', 14),
     ],
 
+    'instances' => [
+        // Instances register themselves without a code (`POST /v1/instances/register/auto`).
+        // False answers 403 there; registering with a code keeps working.
+        'auto_register' => (bool) env('REGISTRY_INSTANCE_AUTO_REGISTER', true),
+
+        // Self-registrations one IP address may make: per minute and per day.
+        'auto_register_per_minute' => (int) env('REGISTRY_INSTANCE_AUTO_REGISTER_PER_MINUTE', 5),
+        'auto_register_per_day' => (int) env('REGISTRY_INSTANCE_AUTO_REGISTER_PER_DAY', 30),
+
+        // Days the emailed link that confirms an instance's owner stays usable. The address is
+        // erased when the link expires.
+        'claim_days' => (int) env('REGISTRY_INSTANCE_CLAIM_DAYS', 7),
+
+        // Confirmation emails one address receives in 24 hours, whichever instances ask, and
+        // the number one instance may ask for in 24 hours.
+        'claim_emails_per_address' => (int) env('REGISTRY_INSTANCE_CLAIM_EMAILS_PER_ADDRESS', 3),
+        'claim_emails_per_instance' => (int) env('REGISTRY_INSTANCE_CLAIM_EMAILS_PER_INSTANCE', 5),
+    ],
+
     'import' => [
         // Disk holding the cloud `files` objects (bundles, icons) that `registry:import` copies.
         'source_disk' => env('REGISTRY_IMPORT_SOURCE_DISK', 'import_source'),
