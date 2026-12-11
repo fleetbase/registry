@@ -50,3 +50,9 @@ listing keeps the name), users without emails, accounts merged by email, bundles
 version or repeating a version, rows that reference missing companies, users or extensions,
 installs with no usable licence, renamed slugs, unknown statuses, subscription pricing, and
 icons that could not be copied.
+
+The old console let a publisher mark a listing as a subscription but charged every buyer once.
+Those listings are imported as one-time prices, and their buyers' licences never expire. Each
+`subscription` anomaly keeps what the old row recorded (the price, and the billing period, model,
+amount and tiers when the row has them; for a purchase, the buyer and the price it was locked at),
+so there is a record to send the publishers concerned.

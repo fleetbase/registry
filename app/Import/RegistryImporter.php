@@ -525,7 +525,14 @@ class RegistryImporter
             }
 
             if ($this->bool($row->subscription_required ?? false)) {
-                $this->report->anomaly('subscription', ['table' => 'registry_extensions', 'uuid' => $row->uuid, 'name' => $row->name]);
+                $this->report->anomaly('subscription', ['table' => 'registry_extensions', 'uuid' => $row->uuid, 'name' => $row->name] + $this->subscriptionTerms($row, [
+                    'price' => 'price',
+                    'currency' => 'currency',
+                    'billing_period' => 'subscription_billing_period',
+                    'model' => 'subscription_model',
+                    'amount' => 'subscription_amount',
+                    'tiers' => 'subscription_tiers',
+                ]));
             }
 
             $extension = Extension::withTrashed()->where('source_uuid', $row->uuid)->first() ?? new Extension;
@@ -899,7 +906,11 @@ class RegistryImporter
             }
 
             if ($this->bool($row->is_subcription ?? false)) {
-                $this->report->anomaly('subscription', ['table' => 'registry_extension_purchases', 'uuid' => $row->uuid, 'extension' => $extension->slug]);
+                $this->report->anomaly('subscription', ['table' => 'registry_extension_purchases', 'uuid' => $row->uuid, 'extension' => $extension->slug, 'buyer' => $buyer->slug] + $this->subscriptionTerms($row, [
+                    'price' => 'locked_price',
+                    'billing_period' => 'subscription_billing_period',
+                    'model' => 'subscription_model',
+                ]));
             }
 
             $key = $extension->uuid.'|'.$buyer->uuid;
@@ -1349,6 +1360,32 @@ class RegistryImporter
         $contents = $meta[$file] ?? null;
 
         return $path === null ? $contents : data_get($contents, $path);
+    }
+
+    /**
+     * What the old console recorded about a subscription it never billed as one, for the report:
+     * the columns the row has, under the names given. Tiers are decoded when they are JSON.
+     *
+     * @param  array<string, string>  $columns  report key => source column
+     * @return array<string, mixed>
+     */
+    protected function subscriptionTerms(object $row, array $columns): array
+    {
+        $terms = [];
+        foreach ($columns as $key => $column) {
+            $value = $row->{$column} ?? null;
+            if ($value === null || $value === '') {
+                continue;
+            }
+            $terms[$key] = match ($key) {
+                'price', 'amount' => (int) $value,
+                'currency' => strtoupper((string) $value),
+                'tiers' => $this->json($value) ?? $value,
+                default => $value,
+            };
+        }
+
+        return $terms;
     }
 
     protected function bool(mixed $value): bool
