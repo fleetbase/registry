@@ -151,7 +151,7 @@ export default function PricingSection({ extension }) {
                                     (<Link href={`/studio/payouts/${extension.organization.slug}`}>Payouts</Link>)
                                 </>
                             )}
-                            . Changing the price of a published extension sends its next release to review.
+                            . Changing the price model or amount of a published extension sends its next release to review; a sale does not.
                         </span>
                     </Note>
                 )}
