@@ -15,7 +15,7 @@ use Inertia\Response;
  */
 class CatalogPageController extends WebController
 {
-    public const FILTERS = ['q', 'category', 'pricing', 'hosting', 'sort', 'page', 'compat'];
+    public const FILTERS = ['q', 'tag', 'category', 'pricing', 'hosting', 'sort', 'page', 'compat'];
 
     /**
      * GET / — search, intent shortcuts, filters and results. With a known console version the

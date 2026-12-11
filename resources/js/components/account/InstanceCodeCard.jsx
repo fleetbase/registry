@@ -53,7 +53,7 @@ export default function InstanceCodeCard({ organization }) {
                         <CopyCommand value={code.code} prompt={null} label="registration code" />
                         <span className="small muted">Single use. Expires {dateTime(code.expires_at)}.</span>
                         <Note tone="info">
-                            In the console, open <strong>Admin › Extensions Registry</strong>, paste the code and choose <strong>Register this instance</strong>. Or on the server that runs it, from your Fleetbase checkout:
+                            In the console, open <strong>Admin › Registry Config</strong>, paste the code and choose <strong>Register this instance</strong>. Or on the server that runs it, from your Fleetbase checkout:
                         </Note>
                         <CopyCommand value={`flb instance register --path /path/to/fleetbase --code ${code.code}`} label="register command" />
                     </div>

@@ -41,7 +41,7 @@ export default function Discover({ filters, results, categories }) {
     const meta = results.meta ?? {};
     const category = categories.find((c) => c.slug === filters.category);
     const intent = INTENTS.find((i) => i.category === filters.category);
-    const hasFilters = Boolean(filters.q || filters.category || filters.pricing || filters.hosting);
+    const hasFilters = Boolean(filters.q || filters.tag || filters.category || filters.pricing || filters.hosting);
 
     function visit(next) {
         const query = { ...filters, ...next };
@@ -63,7 +63,7 @@ export default function Discover({ filters, results, categories }) {
     }
 
     return (
-        <SiteLayout title={filters.q ? `“${filters.q}”` : category ? category.name : 'Discover'}>
+        <SiteLayout title={filters.q ? `“${filters.q}”` : filters.tag ? `Tagged “${filters.tag}”` : category ? category.name : 'Discover'}>
             <section className="hero">
                 <div className="wrap" style={{ paddingTop: 36, paddingBottom: 32 }}>
                     <div className="col" style={{ gap: 14, maxWidth: 760 }}>
@@ -96,7 +96,7 @@ export default function Discover({ filters, results, categories }) {
                                     <label className="small ink2" htmlFor="console-version">
                                         Your Fleetbase version
                                     </label>
-                                    <input id="console-version" name="version" className="input mono" style={{ width: 120 }} placeholder="0.7.69" value={version} onChange={(event) => setVersion(event.target.value)} />
+                                    <input id="console-version" name="version" className="input mono" style={{ width: 120 }} placeholder="0.9.5" value={version} onChange={(event) => setVersion(event.target.value)} />
                                     <button type="submit" className="btn">
                                         Show what works
                                     </button>
@@ -138,11 +138,19 @@ export default function Discover({ filters, results, categories }) {
                         <div className="row between wrapflex" style={{ gap: 12 }}>
                             <div className="col" style={{ gap: 2 }}>
                                 <h2 id="h-results" className="h3">
-                                    {filters.q ? `Results for “${filters.q}”` : intent ? intent.title : category ? category.name : 'Popular right now'}
+                                    {filters.q ? `Results for “${filters.q}”` : filters.tag ? `Tagged “${filters.tag}”` : intent ? intent.title : category ? category.name : 'Popular right now'}
                                 </h2>
                                 <span className="small muted num" data-results-count>
                                     {plural(meta.total ?? extensions.length, 'extension')}
                                     {onlyCompatible ? ` that work with console ${consoleVersion}` : ''}
+                                    {filters.tag && (
+                                        <>
+                                            {' · '}
+                                            <button type="button" className="btn btn-quiet btn-sm" onClick={() => visit({ tag: null })} data-clear-tag>
+                                                Clear tag
+                                            </button>
+                                        </>
+                                    )}
                                 </span>
                             </div>
                             <div className="row wrapflex" style={{ gap: 8 }}>
@@ -235,7 +243,7 @@ export default function Discover({ filters, results, categories }) {
                                         }
                                     >
                                         {hasFilters
-                                            ? 'Search covers names, subtitles, tags and publishers. Try a broader term, or clear a filter.'
+                                            ? 'Search covers names, subtitles and descriptions. Try a broader term, or clear a filter.'
                                             : 'Each release says which Fleetbase versions it supports. Show every version, or update Fleetbase.'}
                                     </EmptyState>
                                 ) : (

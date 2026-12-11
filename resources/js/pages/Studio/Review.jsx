@@ -203,7 +203,7 @@ function WithFleetbase({ candidate, onWithdraw }) {
                                 {submittedAgo(candidate)} · {dateTime(submittedAt(candidate))}
                             </span>
                         )}
-                        <p className="ink2">A reviewer checks the release and the listing against six requirements. Reviews usually take a few business days; you’ll get an email either way.</p>
+                        <p className="ink2">A reviewer checks the release and the listing against six requirements. Reviews usually take a few business days. You’ll get an email when it’s rejected or published; a release approved without publishing waits here for you, with no email.</p>
                     </div>
                 </div>
                 {reasons.length > 0 && (
@@ -217,7 +217,7 @@ function WithFleetbase({ candidate, onWithdraw }) {
                                     </li>
                                 ))}
                             </ul>
-                            <span className="small">Updates that change packages, price or permissions are reviewed; other updates publish straight after their checks.</span>
+                            <span className="small">A person reviews the first release, updates that change packages, the price model or amount, or permissions, the first public release after a transfer, and releases of a listing that is not published. Other updates publish straight after their checks.</span>
                         </div>
                     </Note>
                 )}
