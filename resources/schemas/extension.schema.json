@@ -34,16 +34,16 @@
             "description": "Version ranges of the Fleetbase console and API this release is compatible with, and the other extensions it needs.",
             "properties": {
                 "console": {
-                    "description": "node-semver style range for `@fleetbase/console`, for example `>=0.7 <1.0`.",
+                    "description": "node-semver style range for `@fleetbase/console`, for example `>=0.9 <1.0`.",
                     "$ref": "#/$defs/versionRange"
                 },
                 "api": {
-                    "description": "Composer style range for `fleetbase/core-api`, for example `^1.6`.",
+                    "description": "Composer style range for `fleetbase/core-api`, for example `^2.0` (Fleetbase 0.9 ships core-api 2.x).",
                     "$ref": "#/$defs/versionRange"
                 },
                 "extensions": {
                     "type": "object",
-                    "description": "Other extensions this release needs, by their console package name, each with the node-semver range it works with, for example `{\"@fleetbase/fleetops-engine\": \">=0.6\"}`. An instance without one of them (or with a version outside the range) cannot install this release.",
+                    "description": "Other extensions this release needs, by their console package name, each with the node-semver range it works with, for example `{\"@fleetbase/fleetops-engine\": \">=0.6\"}`. The console checks them before it installs this release and refuses when one is missing or outside its range; `registry:install` (and so `flb install`) does not read `compat` yet.",
                     "propertyNames": {
                         "type": "string",
                         "minLength": 1,
@@ -87,6 +87,9 @@
             "type": "string",
             "description": "Author or publisher, for example `Fleetbase Pte Ltd <hello@fleetbase.io>`."
         },
+        "permissions": {
+            "description": "What the extension needs access to, for reviewers. The registry does not interpret it: any JSON value is accepted, and a release whose `permissions` differ from the last released one (the order of keys and list items aside) goes to human review."
+        },
         "listing": {
             "type": "object",
             "description": "The catalog listing, managed from this file: `flb publish` applies every field set here, and Studio shows those fields read-only. Fields left out stay editable in Studio. Price, visibility and media (icon image, screenshots) are set in Studio only.",
@@ -98,12 +101,12 @@
                 },
                 "description": {
                     "type": "string",
-                    "description": "Short description shown on cards and in search: the text itself, or the relative path of a Markdown or text file in the extension (for example `docs/description.md`), which the CLI reads.",
+                    "description": "Short description, used in search, and shown as the overview when `promotional_text` is empty (cards show `subtitle`): the text itself, or the relative path of a text or HTML file in the extension (for example `docs/description.txt`), which the CLI reads. Markdown is not rendered.",
                     "maxLength": 20000
                 },
                 "promotional_text": {
                     "type": "string",
-                    "description": "The overview on the extension page: the text itself, or the relative path of a Markdown or text file (for example `README.md`).",
+                    "description": "The overview on the extension page: the text itself, or the relative path of a text or HTML file (for example `docs/overview.html`). HTML is shown after sanitising (paragraphs, emphasis, headings, lists, links, code, tables); plain text is shown as paragraphs. Markdown is not rendered.",
                     "maxLength": 20000
                 },
                 "category": {
