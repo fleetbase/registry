@@ -1,4 +1,6 @@
-> v2.2.0 ~ "Instances register themselves"
+> v2.2.1 ~ "Instances register themselves"
+
+v2.2.0 was tagged and deployed with these notes but without the code behind them: `POST /v1/instances/register/auto` answered 404, so every instance still had to register with a code. v2.2.1 ships that code. Nothing else changed since v2.2.0.
 
 ---
 ## Highlights
