@@ -129,7 +129,7 @@ class CheckoutSessions
         }
 
         if ($instance && $extension->hosting !== Extension::HOSTING_BOTH && $extension->hosting !== $instance->hostingKind()) {
-            throw new UnprocessableEntityHttpException("This extension is only available for {$extension->hosting} instances.");
+            throw new UnprocessableEntityHttpException('This extension is only available for '.(Extension::HOSTING_INSTANCE_LABELS[$extension->hosting] ?? $extension->hosting).' instances.');
         }
 
         if ($extension->organization_uuid === $organization->uuid) {

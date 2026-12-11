@@ -34,6 +34,9 @@ class Extension extends Model
 
     public const HOSTINGS = [self::HOSTING_CLOUD, self::HOSTING_SELF_HOSTED, self::HOSTING_BOTH];
 
+    /** The kind of instance a hosting value names, as messages say it. */
+    public const HOSTING_INSTANCE_LABELS = [self::HOSTING_CLOUD => 'Fleetbase Cloud', self::HOSTING_SELF_HOSTED => 'self-hosted', self::HOSTING_BOTH => 'any'];
+
     public const STATUS_DRAFT = 'draft';
 
     public const STATUS_IN_REVIEW = 'in_review';
