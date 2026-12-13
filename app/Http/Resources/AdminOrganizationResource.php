@@ -47,6 +47,9 @@ class AdminOrganizationResource extends FleetbaseResource
             'is_personal' => (bool) $organization->is_personal,
             'is_staff' => (bool) $organization->is_staff,
             'is_verified' => $organization->verified_at !== null,
+            // Created by an instance that registered itself; unclaimed while nobody is a member
+            'self_registered' => ($organization->meta['auto_registered'] ?? false) === true,
+            'unclaimed' => ($organization->meta['auto_registered'] ?? false) === true && $this->whenCounted('memberships', fn () => (int) $organization->memberships_count === 0, fn () => ! $organization->memberships()->exists()),
             'verified_at' => $organization->verified_at,
             'payout_status' => $organization->payout_status,
             'has_stripe_account' => $organization->hasStripeAccount(),

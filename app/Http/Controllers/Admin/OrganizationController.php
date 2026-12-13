@@ -37,7 +37,8 @@ class OrganizationController extends Controller
      * GET /v1/admin/organizations[?q=&type=&staff=&verified=&publisher=&page=&per_page=] — newest
      * first. `q` matches the name, the slug or an `org_` id; `type` is `personal` or `team`;
      * `staff=1` keeps staff organizations; `verified` is 1 or 0; `publisher=1` keeps
-     * organizations with a listing.
+     * organizations with a listing; `unclaimed=1` keeps the organizations instances created when
+     * they registered themselves and nobody has joined.
      */
     public function index(Request $request): JsonResponse
     {
@@ -47,6 +48,7 @@ class OrganizationController extends Controller
             'staff' => ['nullable', 'boolean'],
             'verified' => ['nullable', 'boolean'],
             'publisher' => ['nullable', 'boolean'],
+            'unclaimed' => ['nullable', 'boolean'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
@@ -58,6 +60,7 @@ class OrganizationController extends Controller
             ->when($request->boolean('staff'), fn (Builder $q) => $q->where('is_staff', true))
             ->when($request->filled('verified'), fn (Builder $q) => $request->boolean('verified') ? $q->whereNotNull('verified_at') : $q->whereNull('verified_at'))
             ->when($request->boolean('publisher'), fn (Builder $q) => $q->whereHas('extensions'))
+            ->when($request->boolean('unclaimed'), fn (Builder $q) => $q->where('meta->auto_registered', true)->whereDoesntHave('memberships'))
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->paginate($this->perPage($request));

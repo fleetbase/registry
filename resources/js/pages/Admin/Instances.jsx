@@ -4,7 +4,7 @@ import Icon from '../../components/Icon';
 import { StatusChip } from '../../components/Status';
 import { EmptyState, PageHeader } from '../../components/Ui';
 import { AdminTabs, FilterFlag, FilterSelect, Pager, Total, useAdminList } from '../../components/admin/Parts';
-import { isStale, kindLabel, versionsLabel } from '../../components/admin/instances';
+import { isStale, kindLabel, ownerState, versionsLabel } from '../../components/admin/instances';
 import { timeAgo } from '../../lib/format';
 import { instanceStatus } from '../../lib/statuses';
 
@@ -33,6 +33,7 @@ export default function Instances({ instances, filters = {} }) {
                         <FilterSelect label="Kind" name="kind" value={filters.kind} onChange={(kind) => visit({ kind })} options={[['self_hosted', 'Self-hosted'], ['cloud', 'Cloud']]} />
                         <FilterSelect label="Status" name="status" value={filters.status} onChange={(status) => visit({ status })} options={[['active', 'Active'], ['revoked', 'Revoked']]} />
                         <FilterFlag label={`Not seen for ${staleDays} days`} name="stale" checked={filters.stale} onChange={(stale) => visit({ stale })} />
+                        <FilterSelect label="Host" name="placeholder" value={filters.placeholder} onChange={(placeholder) => visit({ placeholder })} options={[['0', 'Public hosts'], ['1', 'Placeholder hosts (localhost, .test)']]} />
                         <FilterFlag label="Owner not confirmed" name="unlinked" checked={filters.unlinked} onChange={(unlinked) => visit({ unlinked })} />
                         <button type="submit" className="btn">
                             Search
@@ -83,6 +84,7 @@ export default function Instances({ instances, filters = {} }) {
                                                 Extensions
                                             </th>
                                             <th scope="col">Status</th>
+                                            <th scope="col">Owner</th>
                                             <th scope="col">Last seen</th>
                                         </tr>
                                     </thead>
@@ -108,6 +110,7 @@ function Row({ instance, staleDays, now, onOrganization }) {
     const status = instanceStatus(instance.status);
     const stale = isStale(instance, staleDays, now);
     const organization = instance.organization;
+    const owner = ownerState(instance);
 
     return (
         <tr data-instance={instance.id}>
@@ -116,12 +119,23 @@ function Row({ instance, staleDays, now, onOrganization }) {
                     <span className="h4">{instance.name}</span>
                     <span className="xs muted mono">{instance.host ?? 'No host'}</span>
                 </Link>
+                {instance.placeholder_host && (
+                    <span className="xs muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} data-placeholder-host title="localhost, a .test or .local name, or a loopback address: a developer's machine or a CI run">
+                        <Icon name="monitor" size={12} />
+                        Placeholder host
+                    </span>
+                )}
             </th>
             <td>
                 {organization ? (
-                    <button type="button" className="link" style={{ border: 0, background: 'none', padding: 0, font: 'inherit', color: 'var(--accent)', cursor: 'pointer', textAlign: 'left' }} onClick={() => onOrganization(organization.slug)} title={`Only ${organization.name}’s instances`}>
-                        {organization.name}
-                    </button>
+                    <div className="col" style={{ gap: 2 }}>
+                        <button type="button" className="link" style={{ border: 0, background: 'none', padding: 0, font: 'inherit', color: 'var(--accent)', cursor: 'pointer', textAlign: 'left' }} onClick={() => onOrganization(organization.slug)} title={`Only ${organization.name}’s instances`}>
+                            {organization.name}
+                        </button>
+                        <span className="xs muted mono" data-organization-slug>
+                            {organization.slug}
+                        </span>
+                    </div>
                 ) : (
                     '—'
                 )}
@@ -135,12 +149,11 @@ function Row({ instance, staleDays, now, onOrganization }) {
                 <StatusChip tone={status.tone} icon={status.icon} data-status={instance.status}>
                     {status.label}
                 </StatusChip>
-                {instance.linked === false && (
-                    <span className="xs" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginLeft: 8, color: 'var(--you)' }} data-unlinked>
-                        <Icon name="warning" size={12} />
-                        {instance.owner_status === 'pending' ? 'Owner pending' : 'No owner'}
-                    </span>
-                )}
+            </td>
+            <td>
+                <StatusChip tone={owner.tone} icon={owner.icon} data-owner={instance.owner_status ?? 'confirmed'} {...(instance.linked === false ? { 'data-unlinked': true } : {})}>
+                    {owner.label}
+                </StatusChip>
             </td>
             <td className="nowrap">
                 {instance.last_seen_at ? timeAgo(instance.last_seen_at, now) : 'Never'}
