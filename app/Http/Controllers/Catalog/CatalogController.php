@@ -110,6 +110,7 @@ class CatalogController extends Controller
                 ->orderByDesc('published_at')
                 ->orderByDesc('id')
                 ->with('engineDist')
+                ->withStaffReview()
                 ->get();
 
             return [
@@ -178,7 +179,7 @@ class CatalogController extends Controller
     protected function listingScopes(Builder|Relation $query)
     {
         return $query
-            ->with(['organization', 'category', 'icon', 'price', 'packages', 'latestRelease.engineDist'])
+            ->with(['organization', 'category', 'icon', 'price', 'packages', 'latestRelease' => fn ($q) => $q->withStaffReview(), 'latestRelease.engineDist'])
             ->withCount(['installs' => fn ($q) => $q->active()]);
     }
 

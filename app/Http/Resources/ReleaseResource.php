@@ -15,6 +15,8 @@ class ReleaseResource extends FleetbaseResource
             'version' => $this->version,
             'channel' => $this->channel,
             'status' => $this->status,
+            // A person at Fleetbase approved it (not the review policy on its own).
+            'reviewed' => $this->resource->wasReviewedByStaff(),
             'compat' => $this->compat ?? [],
             'size_bytes' => (int) $this->size_bytes,
             'checksum' => $this->checksum,
