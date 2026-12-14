@@ -42,6 +42,19 @@ return [
         'redirect' => env('GITHUB_REDIRECT_URI') ?: rtrim((string) env('APP_URL', 'http://localhost'), '/').'/auth/github/callback',
     ],
 
+    // Sign in with Fleetbase (OpenID Connect; Socialite's `fleetbase` driver). `issuer` is the base
+    // URL of the Fleetbase API whose users sign in, and the app is an OAuth app created there.
+    // Shown on the website only when the issuer, id and secret are set. `link_by_email` false
+    // stops a first Fleetbase sign-in from joining an existing account with the same verified
+    // email; that account then connects Fleetbase from its profile.
+    'fleetbase' => [
+        'issuer' => env('FLEETBASE_OAUTH_ISSUER'),
+        'client_id' => env('FLEETBASE_OAUTH_CLIENT_ID'),
+        'client_secret' => env('FLEETBASE_OAUTH_CLIENT_SECRET'),
+        'redirect' => env('FLEETBASE_OAUTH_REDIRECT_URI') ?: rtrim((string) env('APP_URL', 'http://localhost'), '/').'/auth/fleetbase/callback',
+        'link_by_email' => (bool) env('FLEETBASE_OAUTH_LINK_BY_EMAIL', true),
+    ],
+
     // Stripe: Connect Express accounts for publishers, Checkout for buyers, webhooks. Commerce
     // routes answer 503 until `secret` is set. `webhook_secrets` is comma-separated: the platform
     // endpoint's signing secret and the Connect endpoint's (account.updated) when they differ.

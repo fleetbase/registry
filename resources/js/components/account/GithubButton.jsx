@@ -13,26 +13,3 @@ export function GithubMark({ size = 18 }) {
 export function useGithubSignIn() {
     return Boolean(usePage().props.auth?.providers?.github);
 }
-
-/**
- * "Continue with GitHub" under an "or" rule, shown only when the registry has GitHub set up.
- * A plain link: the OAuth round trip is a full page navigation, not an Inertia visit.
- */
-export default function GithubButton({ label = 'Continue with GitHub' }) {
-    if (!useGithubSignIn()) {
-        return null;
-    }
-    return (
-        <>
-            <div className="row small muted" style={{ gap: 12 }} aria-hidden="true">
-                <span className="grow" style={{ borderTop: '1px solid var(--line)' }} />
-                or
-                <span className="grow" style={{ borderTop: '1px solid var(--line)' }} />
-            </div>
-            <a href="/auth/github" className="btn btn-lg" data-github-sign-in>
-                <GithubMark />
-                {label}
-            </a>
-        </>
-    );
-}
