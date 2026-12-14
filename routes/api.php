@@ -69,9 +69,10 @@ use Illuminate\Support\Facades\Route;
 | offered by an owner or admin of its organization and accepted by one of the receiving
 | organization (`transfers/{id}/accept`); staff offer or transfer any listing under `admin`.
 | A trusted publishing token (`flbt_`, from
-| `auth/oidc/github`) reaches only its extension's release routes (TokenGuard::TRUSTED_ROUTES). That includes a listing's
-| analytics (`extensions/{slug}/stats`); `organizations/{slug}/stats` sums every listing of
-| an organization for its owners, admins, publishers and billing members.
+| `auth/oidc/github`) reaches only its extension's release routes (TokenGuard::TRUSTED_ROUTES),
+| not its analytics. A listing's analytics are at `extensions/{slug}/stats`;
+| `organizations/{slug}/stats` sums every listing of an organization for its owners, admins,
+| publishers and billing members.
 | Admin routes: personal token (or website session) with the `review` scope, member of an
 | `is_staff` organization. Finance (`admin/finance`, refunds) sits behind the same middleware.
 | The admin console (`admin/instances`, `organizations`, `accounts`, `extensions`, `events`)

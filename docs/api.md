@@ -8,7 +8,7 @@ validation failures add a `fields` map. Resources are returned unwrapped; paged 
 
 | Method and path | Purpose |
 | --- | --- |
-| `POST /v1/auth/register` | name, email, password, optional username. Creates the account (status `pending_verification`) and a personal organization, emails a 6-digit code |
+| `POST /v1/auth/register` | name, email, password, optional username and organization_name (the personal organization's name; defaults to name). Creates the account (status `pending_verification`) and a personal organization, emails a 6-digit code |
 | `POST /v1/auth/verify` | email + code. Activates the account |
 | `POST /v1/auth/verify/resend` | email. Sends a new code for unverified accounts |
 | `POST /v1/auth/password/forgot` | email. Always 202 with the same body; an existing, unsuspended account gets a 6-digit reset code by email (30 minutes) |
@@ -35,7 +35,9 @@ validation failures add a `fields` map. Resources are returned unwrapped; paged 
 | `POST /v1/account/instance-codes` | Optional organization (slug or id). Mints a single-use instance registration code (`XXXX-XXXX-XXXX-XXXX`) valid 15 minutes. Needs the `instance:register` scope and the owner or admin role; defaults to the token's organization, else the personal one |
 
 **Website sessions.** Every account, organization, publisher and admin route takes either a
-Bearer `flbp_` token or the website's session cookie (`auth:token,web`). Signing in through
+Bearer `flbp_` token or the website's session cookie (`auth:token,web`), except the admin
+console's writes (suspend an account, revoke an instance or a token, verify an organization),
+which take only the website session. Signing in through
 `POST /v1/auth/session` issues an `flbs_` token row that never leaves the server; the session
 holds its id, it expires with `SESSION_LIFETIME` and slides forward while used, and it is
 revoked on sign-out. Requests without a Bearer header that carry the session or `XSRF-TOKEN`
@@ -108,7 +110,7 @@ releases answer 404.
 | `POST`/`DELETE /v1/publisher/extensions/{slug}/icon` | Multipart `icon` (PNG, JPG or WebP, up to 1 MB) replaces the icon; DELETE removes it |
 | `POST /v1/publisher/extensions/{slug}/screenshots` | Multipart `screenshot` (PNG, JPG or WebP, up to 5 MB), optional `caption`; at most 8 |
 | `PATCH /v1/publisher/extensions/{slug}/screenshots` | `order`: every screenshot id once, cover first. `DELETE …/screenshots/{id}` removes one |
-| `PUT /v1/publisher/extensions/{slug}/price` | `model` (`free`, `one_time`), `amount` (US cents), optional `currency` (`USD` only, the default), `sale_amount` (below `amount`) and `on_sale`. Paid prices need the organization's Stripe account (see [Commerce](commerce.md)). Saving mirrors the price to Stripe first (a refused price is not saved, 502); a price change sends the next release to review |
+| `PUT /v1/publisher/extensions/{slug}/price` | `model` (`free`, `one_time`), `amount` (US cents), optional `currency` (`USD` only, the default), `sale_amount` (below `amount`) and `on_sale`. Paid prices need the organization's Stripe account (see [Commerce](commerce.md)). Saving mirrors the price to Stripe first (a refused price is not saved, 502). A change of model, amount or currency sends the next release to review; turning a sale on or off, or changing the sale amount, does not |
 | `GET /v1/publisher/extensions/{slug}/releases` | Every release with its checks |
 | `GET /v1/publisher/extensions/{slug}/stats?from=&to=&group=` | The listing's analytics (see [Publisher analytics](analytics.md)); `stats.csv` with the same query is the series as CSV |
 | `POST /v1/publisher/extensions/{slug}/releases` | Multipart: `manifest` (extension.json), `engine` (npm tarball, gzipped) and/or `api` (Composer tar or tar.gz), optional `dist` (the `<name>/` folder from ember-core's `fleetbase-build-engine-release`, tarred), optional `channel` (`stable`, `beta`; default from the manifest), `notes`, `submit` (submit as soon as the checks pass). Returns the release (201) |
