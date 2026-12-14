@@ -7,6 +7,7 @@ use App\Models\Licence;
 use App\Models\Membership;
 use App\Models\Organization;
 use App\Models\Purchase;
+use App\Models\Token;
 
 /**
  * A published paid listing whose publisher organization has an onboarded Connect account and
@@ -29,6 +30,19 @@ function sellableListing(int $amount = 4900, array $extension = [], array $price
     ], $price))->save();
 
     return [$owner, $publisher, $listing->fresh(['price', 'organization'])];
+}
+
+/**
+ * A publisher signed in with a publish token whose organization has a Connect account, and its
+ * free listing. Returns [account, organization, listing, the listing's price path].
+ */
+function connectedPublisher(): array
+{
+    [$account, $organization, $listing] = publisher(Membership::ROLE_PUBLISHER);
+    $organization->forceFill(['stripe_connect_id' => 'acct_1QfLmTPublisher01', 'payout_status' => Organization::PAYOUT_PENDING])->save();
+    actingAsAccount($account, [Token::SCOPE_PUBLISH]);
+
+    return [$account, $organization, $listing, '/v1/publisher/extensions/'.$listing->slug.'/price'];
 }
 
 /**

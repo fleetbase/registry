@@ -37,6 +37,18 @@ class LicenceResource extends FleetbaseResource
             ])->values()->all()),
             'revoked_reason' => $this->when($this->status === 'revoked', fn () => $this->meta['revoked_reason'] ?? null),
             'expires_at' => $this->expires_at,
+            // The subscription that keeps the licence alive, for a subscribed extension.
+            'subscription' => $this->whenLoaded('subscription', fn () => $this->subscription ? [
+                'id' => $this->subscription->public_id,
+                'status' => $this->subscription->status,
+                'interval' => $this->subscription->interval,
+                'amount' => (int) $this->subscription->amount,
+                'currency' => $this->subscription->currency,
+                'cancel_at_period_end' => (bool) $this->subscription->cancel_at_period_end,
+                'current_period_end' => $this->subscription->current_period_end,
+                'trial_ends_at' => $this->subscription->trial_ends_at,
+                'ended_at' => $this->subscription->ended_at,
+            ] : null),
             'created_at' => $this->created_at,
         ];
     }

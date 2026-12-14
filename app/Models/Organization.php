@@ -38,7 +38,7 @@ class Organization extends Model
         'stripe_connect_id', 'payout_status', 'meta',
     ];
 
-    protected $hidden = ['id', 'stripe_connect_id'];
+    protected $hidden = ['id', 'stripe_connect_id', 'stripe_customer_id'];
 
     // `is_staff` is deliberately not fillable; set it with `registry:staff`.
     protected $casts = [

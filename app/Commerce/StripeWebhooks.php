@@ -4,12 +4,14 @@ namespace App\Commerce;
 
 use App\Mail\DisputeOpenedMail;
 use App\Mail\PurchaseReceiptMail;
+use App\Mail\SubscriptionMail;
 use App\Models\Checkout;
 use App\Models\Event;
 use App\Models\Extension;
 use App\Models\Licence;
 use App\Models\Organization;
 use App\Models\Purchase;
+use App\Models\Subscription;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -19,6 +21,8 @@ use Stripe\Charge;
 use Stripe\Checkout\Session;
 use Stripe\Dispute;
 use Stripe\Event as StripeEvent;
+use Stripe\Invoice;
+use Stripe\Subscription as StripeSubscription;
 
 /**
  * Handles verified Stripe events. Each event id is stored once in `events.external_id`, in the
@@ -40,6 +44,12 @@ class StripeWebhooks
         'charge.refunded',
         'charge.dispute.created',
         'account.updated',
+        'invoice.paid',
+        'invoice.payment_failed',
+        'invoice.finalization_failed',
+        'customer.subscription.updated',
+        'customer.subscription.deleted',
+        'customer.subscription.trial_will_end',
     ];
 
     /** Mail to send once the transaction commits. */
@@ -76,6 +86,11 @@ class StripeWebhooks
                     'charge.refunded' => $this->refunded($object),
                     'charge.dispute.created' => $this->disputed($object),
                     'account.updated' => $this->accountUpdated($object),
+                    'invoice.paid' => $this->subscriptions()->recordInvoice($object),
+                    'invoice.payment_failed' => $this->invoiceFailed($object),
+                    'invoice.finalization_failed' => $this->invoiceUnbillable($object),
+                    'customer.subscription.updated', 'customer.subscription.deleted' => $this->subscriptionChanged($object),
+                    'customer.subscription.trial_will_end' => $this->trialEnding($object),
                 };
             });
         } catch (UniqueConstraintViolationException) {
@@ -97,6 +112,12 @@ class StripeWebhooks
     protected function completed(Session $session): void
     {
         if (! in_array($session->payment_status, ['paid', 'no_payment_required'], true)) {
+            return;
+        }
+
+        if ($session->mode === Checkout::MODE_SUBSCRIPTION) {
+            $this->subscribed($session);
+
             return;
         }
 
@@ -178,6 +199,102 @@ class StripeWebhooks
         }
     }
 
+    /**
+     * A completed subscription checkout: the subscription and its licence come from Stripe's
+     * subscription (`Subscriptions::sync`), and the hand-off completes. The first invoice's
+     * purchase arrives with `invoice.paid`, before or after this event; a trial has none yet.
+     */
+    protected function subscribed(Session $session): void
+    {
+        $id = is_string($session->subscription) ? $session->subscription : ($session->subscription->id ?? null);
+        $subscription = $id ? $this->subscriptions()->sync($id) : null;
+
+        if (! $subscription) {
+            Log::warning('Stripe subscription checkout without a registry subscription', ['session' => $session->id]);
+
+            return;
+        }
+
+        $checkout = Checkout::query()->where('stripe_checkout_session_id', $session->id)->lockForUpdate()->first()
+            ?? Checkout::findById($session->metadata['handoff'] ?? null);
+
+        $this->subscriptions()->rememberEmail($subscription, $session->customer_details['email'] ?? $session->customer_email ?? null);
+
+        if ($checkout && $checkout->status !== Checkout::STATUS_COMPLETE) {
+            // A paid start is announced by its receipt (`invoice.paid`); a trial has none.
+            if ($subscription->status === Subscription::STATUS_TRIALING) {
+                $this->subscriptions()->notify($subscription, SubscriptionMail::STARTED);
+            }
+
+            $checkout->forceFill([
+                'status' => Checkout::STATUS_COMPLETE,
+                'subscription_uuid' => $subscription->uuid,
+                'purchase_uuid' => $checkout->purchase_uuid ?? $subscription->purchases()->oldest('id')->value('uuid'),
+                'completed_at' => now(),
+            ])->save();
+        }
+    }
+
+    /**
+     * A renewal the card refused. Stripe marks the subscription past due and retries; the buyer
+     * keeps access until Stripe gives up and cancels it.
+     */
+    protected function invoiceFailed(Invoice $invoice): void
+    {
+        $subscription = ($id = Subscriptions::subscriptionOf($invoice)) ? $this->subscriptions()->sync($id) : null;
+
+        if ($subscription) {
+            Event::record('subscription.payment_failed', $subscription, null, ['invoice' => $invoice->id, 'attempts' => (int) ($invoice['attempt_count'] ?? 0)]);
+            // Once per invoice: Stripe retries several times.
+            if ((int) ($invoice['attempt_count'] ?? 1) <= 1 && $subscription->isLive()) {
+                $this->subscriptions()->notify($subscription, SubscriptionMail::PAYMENT_FAILED);
+            }
+        }
+    }
+
+    /**
+     * A renewal Stripe could not bill at all, which is what happens when the publisher's account
+     * can no longer receive transfers: the invoice stays a draft, nobody is charged, and Stripe
+     * keeps the subscription active into the new period. End it, so the buyer does not keep the
+     * extension without paying, and tell staff.
+     */
+    protected function invoiceUnbillable(Invoice $invoice): void
+    {
+        $subscription = ($id = Subscriptions::subscriptionOf($invoice)) ? $this->subscriptions()->sync($id) : null;
+
+        if (! $subscription) {
+            return;
+        }
+
+        $error = $invoice['last_finalization_error']['message'] ?? null;
+        Log::warning('A subscription renewal could not be billed', ['subscription' => $subscription->public_id, 'invoice' => $invoice->id, 'error' => $error]);
+        Event::record('subscription.unbillable', $subscription, null, array_filter(['invoice' => $invoice->id, 'error' => $error]));
+
+        $this->subscriptions()->end($subscription, 'unbillable');
+    }
+
+    protected function subscriptionChanged(StripeSubscription $subscription): void
+    {
+        $this->subscriptions()->sync($subscription->id);
+    }
+
+    /**
+     * Three days before a trial's first charge (the Stripe account's setting).
+     */
+    protected function trialEnding(StripeSubscription $stripe): void
+    {
+        $subscription = $this->subscriptions()->sync($stripe->id);
+
+        if ($subscription && $subscription->status === Subscription::STATUS_TRIALING && ! $subscription->cancel_at_period_end) {
+            $this->subscriptions()->notify($subscription, SubscriptionMail::TRIAL_ENDING);
+        }
+    }
+
+    protected function subscriptions(): Subscriptions
+    {
+        return app(Subscriptions::class);
+    }
+
     protected function expired(Session $session): void
     {
         Checkout::query()
@@ -211,7 +328,11 @@ class StripeWebhooks
             'meta' => $meta + ['refunded_at' => now()->toIso8601String()],
         ])->save();
 
-        $this->revoke($purchase, 'refunded');
+        // A subscription ends with the full refund of its latest invoice; refunding an older one
+        // gives the money back and changes nothing else.
+        if ($this->isLatestOf($purchase)) {
+            $this->revoke($purchase, 'refunded');
+        }
 
         Event::record('purchase.refunded', $purchase, null, ['amount_refunded' => (int) $charge->amount_refunded]);
     }
@@ -251,11 +372,21 @@ class StripeWebhooks
 
     /**
      * Revoke the purchase's active licence: new installs and updates stop; running instances keep
-     * their seat.
+     * their seat. A subscription's purchase also ends the subscription at once, and revokes the
+     * subscription's licence whichever invoice the purchase is.
      */
     protected function revoke(Purchase $purchase, string $reason): void
     {
-        $purchase->licence()->where('status', Licence::STATUS_ACTIVE)->get()->each(function (Licence $licence) use ($reason) {
+        $subscription = $purchase->subscription_uuid ? Subscription::query()->where('uuid', $purchase->subscription_uuid)->first() : null;
+        $licences = $subscription
+            ? Licence::query()->where('uuid', $subscription->licence_uuid)->where('subscription_uuid', $subscription->uuid)
+            : $purchase->licence();
+
+        if ($subscription) {
+            $this->subscriptions()->end($subscription, $reason);
+        }
+
+        $licences->where('status', Licence::STATUS_ACTIVE)->get()->each(function (Licence $licence) use ($reason) {
             $licence->forceFill([
                 'status' => Licence::STATUS_REVOKED,
                 'meta' => array_merge((array) $licence->meta, ['revoked_reason' => $reason, 'revoked_at' => now()->toIso8601String()]),
@@ -269,7 +400,18 @@ class StripeWebhooks
 
         if ($organization) {
             app(ConnectAccounts::class)->sync($organization, $account);
+            // Renewals cannot be billed for a publisher that cannot be paid.
+            $this->subscriptions()->followPayouts($organization);
         }
+    }
+
+    /**
+     * A one-time purchase, or the most recent paid invoice of its subscription.
+     */
+    protected function isLatestOf(Purchase $purchase): bool
+    {
+        return $purchase->subscription_uuid === null
+            || ! Purchase::query()->where('subscription_uuid', $purchase->subscription_uuid)->where('id', '>', $purchase->id)->exists();
     }
 
     protected function purchaseFor(mixed $paymentIntent): ?Purchase

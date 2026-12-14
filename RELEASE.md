@@ -9,6 +9,9 @@
 - **The admin console tells instances and organizations apart.** The instances list shows each organization's slug and has an Owner column (Linked, or Unlinked with or without a pending owner). Organizations created by a self-registering instance are marked Self-registered, or Unclaimed while nobody has joined, with a filter.
 - **A command for the instances CI runs left behind.** `php artisan registry:placeholder-instances` lists self-registered, unclaimed instances on a placeholder host with nothing installed and not seen for `--days` (7). It changes nothing unless given `--remove`, which soft-deletes them and the organizations made for them.
 
+- **Subscriptions, behind a switch.** With `REGISTRY_SUBSCRIPTIONS=true`, a publisher can price a listing monthly, yearly or both, with a free trial of up to 30 days, and buyers subscribe on the website or from an instance. Renewals keep the licence going; a cancelled or unpaid subscription ends it after the paid period and 3 days of grace. Buyers cancel, resume and change their card from their billing page (Stripe customer portal); staff see and cancel subscriptions in the admin console, and finance and payouts show recurring figures. Off by default: nothing changes until the switch is on.
+- **Sign in with Fleetbase.** "Continue with Fleetbase" on the sign-in and sign-up pages, and connecting a Fleetbase account from the profile, once `FLEETBASE_OAUTH_ISSUER`, `FLEETBASE_OAUTH_CLIENT_ID` and `FLEETBASE_OAUTH_CLIENT_SECRET` name an OAuth app on a Fleetbase API.
+
 ---
 ## Works with
 
@@ -18,7 +21,12 @@
 ---
 ## Deploying
 
-Nothing to run by hand: merging this release deploys it to qa and then to production. No migrations. After it is live, `php artisan registry:placeholder-instances` (without `--remove`) lists the CI and local instances to review.
+Nothing to run by hand: merging this release deploys it to qa and then to production. Its migrations (Fleetbase sign-in on accounts, subscription plans on prices, the subscriptions table) run when the app task starts.
+
+- **Sign in with Fleetbase:** create an OAuth app on each Fleetbase API (scopes `openid`, `profile`, `email`; redirect `https://<registry host>/auth/fleetbase/callback`) and set the three `FLEETBASE_OAUTH_*` settings before deploying.
+- **Before turning subscriptions on:** a scheduler for the hourly `registry:subscriptions-sync` (the service runs none today), the subscription events on the Stripe platform webhook endpoint (see [Commerce](docs/commerce.md)), and optionally `STRIPE_PORTAL_CONFIGURATION`.
+
+After it is live, `php artisan registry:placeholder-instances` (without `--remove`) lists the CI and local instances to review.
 
 ---
 ## Need help?

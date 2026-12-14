@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\PayoutTransactionResource;
 use App\Models\Organization;
 use App\Models\Purchase;
+use App\Models\Subscription;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -28,7 +29,7 @@ class PayoutController extends Controller
 
     /**
      * GET /v1/organizations/{slug}/payouts — Connect status, balance (available, pending, in
-     * transit, per currency), payout schedule and recent payouts.
+     * transit, per currency), payout schedule, recent payouts and subscribers per extension.
      */
     public function summary(Request $request, string $slug): JsonResponse
     {
@@ -36,7 +37,7 @@ class PayoutController extends Controller
         $connect = ConnectAccounts::summary($organization);
 
         if (! $organization->hasStripeAccount()) {
-            return response()->json(['connect' => $connect, 'balance' => null, 'schedule' => null, 'payouts' => []]);
+            return response()->json(['connect' => $connect, 'balance' => null, 'schedule' => null, 'payouts' => [], 'subscribers' => []]);
         }
 
         $stripe = Stripe::client();
@@ -75,7 +76,31 @@ class PayoutController extends Controller
                 'arrival_date' => $payout->arrival_date ? Carbon::createFromTimestamp($payout->arrival_date)->toIso8601String() : null,
                 'created_at' => Carbon::createFromTimestamp($payout->created)->toIso8601String(),
             ])->values()->all(),
+            'subscribers' => $this->subscribers($organization),
         ]);
+    }
+
+    /**
+     * Live subscriptions to the organization's extensions, per extension and currency: how many,
+     * how many are in a trial or set to end, and the monthly recurring amount before tax and fee.
+     *
+     * @return list<array>
+     */
+    protected function subscribers(Organization $organization): array
+    {
+        $extensions = $organization->extensions()->get(['uuid', 'public_id', 'slug', 'name'])->keyBy('uuid');
+        $figures = Subscription::figures(Subscription::query()->whereIn('extension_uuid', $extensions->keys()), fn (Subscription $subscription) => $subscription->extension_uuid);
+
+        $rows = [];
+        foreach ($figures as $uuid => $currencies) {
+            $extension = $extensions[$uuid];
+            foreach ($currencies as $row) {
+                $rows[] = ['extension' => ['id' => $extension->public_id, 'slug' => $extension->slug, 'name' => $extension->name]] + collect($row)->except('fee_mrr')->all();
+            }
+        }
+        usort($rows, fn (array $a, array $b) => [$b['mrr'], $b['subscribers'], $a['extension']['name']] <=> [$a['mrr'], $a['subscribers'], $b['extension']['name']]);
+
+        return $rows;
     }
 
     /**

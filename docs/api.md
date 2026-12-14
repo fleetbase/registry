@@ -162,7 +162,7 @@ releases answer 404.
 | `POST`/`DELETE /v1/publisher/extensions/{slug}/icon` | Multipart `icon` (PNG, JPG or WebP, up to 1 MB) replaces the icon; DELETE removes it |
 | `POST /v1/publisher/extensions/{slug}/screenshots` | Multipart `screenshot` (PNG, JPG or WebP, up to 5 MB), optional `caption`; at most 8 |
 | `PATCH /v1/publisher/extensions/{slug}/screenshots` | `order`: every screenshot id once, cover first. `DELETE …/screenshots/{id}` removes one |
-| `PUT /v1/publisher/extensions/{slug}/price` | `model` (`free`, `one_time`), `amount` (US cents), optional `currency` (`USD` only, the default), `sale_amount` (below `amount`) and `on_sale`. Paid prices need the organization's Stripe account (see [Commerce](commerce.md)). Saving mirrors the price to Stripe first (a refused price is not saved, 502). A change of model, amount or currency sends the next release to review; turning a sale on or off, or changing the sale amount, does not |
+| `PUT /v1/publisher/extensions/{slug}/price` | `model` (`free`, `one_time`, `subscription`). One-time: `amount` (US cents), optional `sale_amount` (below `amount`) and `on_sale`. Subscription: `plans`, one or two of `{interval: month\|year, amount}`, and optional `trial_days` (0 to 30); no sale price, and 422 unless `REGISTRY_SUBSCRIPTIONS` is on. `currency` is optional (`USD` only, the default). Paid prices need the organization's Stripe account (see [Commerce](commerce.md)). Saving mirrors the price to Stripe first (a refused price is not saved, 502); a change of model, amount, currency or plans sends the next release to review; turning a sale on or off, changing the sale amount, or changing the trial length does not. The answer, like every `price` in the API, gives `model`, `amount`, `currency`, `on_sale`, `sale_amount`, `effective_amount`; a subscription adds `interval`, `plans` (monthly first) and `trial_days`, and its `amount` and `interval` are the first plan's |
 | `GET /v1/publisher/extensions/{slug}/releases` | Every release with its checks |
 | `GET /v1/publisher/extensions/{slug}/stats?from=&to=&group=` | The listing's analytics (see [Publisher analytics](analytics.md)); `stats.csv` with the same query is the series as CSV |
 | `POST /v1/publisher/extensions/{slug}/releases` | Multipart: `manifest` (extension.json), `engine` (npm tarball, gzipped) and/or `api` (Composer tar or tar.gz), optional `dist` (the `<name>/` folder from ember-core's `fleetbase-build-engine-release`, tarred), optional `channel` (`stable`, `beta`; default from the manifest), `notes`, `submit` (submit as soon as the checks pass). Returns the release (201) |
@@ -225,8 +225,8 @@ Personal token with the `review` scope, held by a member of an `is_staff` organi
 | `POST /v1/admin/releases/{id}/approve` | Optional `reason`, `items`; publishes unless `publish: false` |
 | `POST /v1/admin/releases/{id}/reject` | Required `reason` and `items: [{code, passed, note?}]` (at least one). From submitted, in_review or approved (request changes on an approval before it is published); otherwise 409 |
 | `POST /v1/admin/releases/{id}/publish` | An approved release |
-| `POST /v1/admin/extensions/{slug}/suspend` | Required `reason`. The listing leaves the catalog and the package endpoints; uploads and publishing stop |
-| `POST /v1/admin/extensions/{slug}/unsuspend` | Optional `reason`. Restores the status saved at suspension |
+| `POST /v1/admin/extensions/{slug}/suspend` | Required `reason`. The listing leaves the catalog and the package endpoints; uploads and publishing stop. Its subscriptions are set to cancel at period end |
+| `POST /v1/admin/extensions/{slug}/unsuspend` | Optional `reason`. Restores the status saved at suspension, and resumes the subscriptions the suspension set to cancel |
 | `PUT /v1/admin/extensions/{slug}/featured` | `{featured: bool}`. Features a published listing in the catalog (`featured_at`) or stops featuring it; recorded as `extension.featured` / `extension.unfeatured` |
 | `GET /v1/admin/releases/{id}/files/{engine,api,dist}` | Downloads an archive for review; recorded as `release.downloaded` |
 | `GET /v1/admin/review-items` | The review requirements R1 to R6 (`registry.review.items`); approve and reject accept only these codes |
@@ -239,6 +239,7 @@ Personal token with the `review` scope, held by a member of an `is_staff` organi
 | `PATCH /v1/admin/licences/{id}` | `max_activations`: seats, at least the seats in use |
 | `POST /v1/admin/facilitator-fees` | `rate_bps` (0 to 5000; 1000 = 10%), optional `effective_from` (now or later, never earlier) and `note`. Adds a row; rows are never edited |
 | `GET /v1/admin/finance`, `/finance/purchases`, `/finance/monthly.csv`, `POST /v1/admin/purchases/{id}/refund` | Staff finance and refunds; see [Commerce](commerce.md#staff-finance-and-refunds) |
+| `GET /v1/admin/subscriptions`, `POST /v1/admin/subscriptions/{id}/cancel` | Every subscription, and cancelling one at period end or at once; see [Commerce](commerce.md#staff-finance-and-refunds) |
 
 ### Admin console
 
