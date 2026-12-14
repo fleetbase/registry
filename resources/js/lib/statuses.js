@@ -56,7 +56,7 @@ export const ROLES = {
 export const TOKEN_SCOPES = {
     publish: { label: 'Publish', description: 'flb publish: create listings, upload releases, submit' },
     install: { label: 'Install', description: 'Install paid extensions, with flb install or by hand' },
-    read: { label: 'Read', description: 'Read your account and listings' },
+    read: { label: 'Read', description: 'Read your organizations and their stats, and private listings you have access to' },
     'instance:register': { label: 'Register instances', description: 'Mint codes to connect a Fleetbase instance' },
 };
 

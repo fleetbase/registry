@@ -24,8 +24,8 @@ validation failures add a `fields` map. Resources are returned unwrapped; paged 
 | `DELETE /v1/account/github` | Disconnects GitHub; returns the account. 422 when GitHub is not connected, or (`code: password_required`) when the account has no password to sign in with |
 | `DELETE /v1/account/fleetbase` | Disconnects Fleetbase; returns the account (`fleetbase_connected`). 422 when Fleetbase is not connected, or (`code: password_required`) when the account has no password to sign in with |
 | `GET /v1/account/tokens` | The caller's tokens, masked (`flbp_…a1b2`) |
-| `POST /v1/account/tokens` | name, scopes (`read`, `publish`, `install`, `instance:register`, `review`, `admin`, `*`), expires_in_days (max 365), optional organization. Plaintext returned once |
-| `DELETE /v1/account/tokens/{id}` | Revoke |
+| `POST /v1/account/tokens` | name, scopes (`read`, `publish`, `install`, `instance:register`, `review`, `admin`, `*`), expires_in_days (max 365), optional organization. Plaintext returned once. Called with a personal token, the new token is never wider than the caller (see below); 403 otherwise |
+| `DELETE /v1/account/tokens/{id}` | Revoke; also revokes the tokens it created. A token without `*` may revoke only itself and the tokens it created |
 | `GET /v1/organizations` | The caller's organizations with role and member count |
 | `POST /v1/organizations` | name, optional slug, website, bio. The caller becomes owner |
 | `GET /v1/organizations/{slug}` | Profile and members (members only) |
@@ -34,6 +34,16 @@ validation failures add a `fields` map. Resources are returned unwrapped; paged 
 | `PATCH /v1/organizations/{slug}/members/{account}` | role. Only owners grant or change the owner role |
 | `DELETE /v1/organizations/{slug}/members/{account}` | Owner or admin, or a member leaving. The last owner cannot be removed or demoted |
 | `POST /v1/account/instance-codes` | Optional organization (slug or id). Mints a single-use instance registration code (`XXXX-XXXX-XXXX-XXXX`) valid 15 minutes. Needs the `instance:register` scope and the owner or admin role; defaults to the token's organization, else the personal one |
+
+**Scopes on account and organization routes.** Any personal token reads `GET /v1/account` and
+lists `GET /v1/account/tokens`, whatever its scopes (`flb login` and `flb whoami` need them).
+`GET /v1/organizations`, `GET /v1/organizations/{slug}` and the organization stats need `read`.
+Changes to the account (profile, password, GitHub, Fleetbase) or an organization (create, update, members),
+Stripe Connect, payouts and billing need `*`; website checkout (`/v1/purchases/*`) needs
+`install`. The website session holds `*`. A personal token that creates a token
+(`POST /v1/account/tokens`) passes on only scopes it holds (`*` only from `*`), pins the new
+token to its own organization when it is pinned, never gives it a later expiry than its own, and
+is recorded as its parent: revoking it revokes the tokens it created.
 
 **Website sessions.** Every account, organization, publisher and admin route takes either a
 Bearer `flbp_` token or the website's session cookie (`auth:token,web`), except the admin

@@ -6,6 +6,7 @@ use App\Traits\HasPublicId;
 use App\Traits\HasUuid;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
 /**
@@ -55,7 +56,7 @@ class Token extends Model
     protected string $publicIdType = 'tok';
 
     protected $fillable = [
-        'account_uuid', 'organization_uuid', 'extension_uuid', 'trusted_publisher_uuid', 'name', 'token_hash', 'prefix', 'last_four', 'scopes',
+        'account_uuid', 'organization_uuid', 'parent_uuid', 'extension_uuid', 'trusted_publisher_uuid', 'name', 'token_hash', 'prefix', 'last_four', 'scopes',
         'expires_at', 'last_used_at', 'last_used_ip', 'revoked_at',
     ];
 
@@ -79,6 +80,18 @@ class Token extends Model
     public function organization(): BelongsTo
     {
         return $this->belongsTo(Organization::class, 'organization_uuid', 'uuid');
+    }
+
+    /** The personal token that created this one, when a token (not the website) did. */
+    public function parent(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'parent_uuid', 'uuid');
+    }
+
+    /** The tokens this token created. */
+    public function children(): HasMany
+    {
+        return $this->hasMany(self::class, 'parent_uuid', 'uuid');
     }
 
     public function extension(): BelongsTo
@@ -162,10 +175,64 @@ class Token extends Model
         return in_array(self::SCOPE_ALL, $scopes, true) || in_array($scope, $scopes, true);
     }
 
+    /**
+     * The scopes of `$requested` this token cannot pass on: a token only grants scopes it holds,
+     * and `*` only from `*`.
+     *
+     * @param  array<int, string>  $requested
+     * @return array<int, string>
+     */
+    public function scopesItCannotGrant(array $requested): array
+    {
+        $held = $this->scopes ?? [];
+        if (in_array(self::SCOPE_ALL, $held, true)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter($requested, fn ($scope) => ! in_array($scope, $held, true))));
+    }
+
+    /**
+     * Whether this token was created, directly or through other tokens, by `$ancestor`.
+     */
+    public function descendsFrom(Token $ancestor): bool
+    {
+        $parentUuid = $this->parent_uuid;
+        $seen = [];
+
+        while ($parentUuid !== null && ! isset($seen[$parentUuid])) {
+            if ($parentUuid === $ancestor->uuid) {
+                return true;
+            }
+            $seen[$parentUuid] = true;
+            $parentUuid = static::query()->where('uuid', $parentUuid)->value('parent_uuid');
+        }
+
+        return false;
+    }
+
+    /**
+     * Revoke the token and every token it created, however far down.
+     */
     public function revoke(): static
     {
         if (! $this->isRevoked()) {
             $this->forceFill(['revoked_at' => now()])->save();
+        }
+
+        $parents = [$this->uuid];
+        $seen = [$this->uuid => true];
+        while ($parents !== []) {
+            $children = static::query()->whereIn('parent_uuid', $parents)->get(['id', 'uuid', 'revoked_at']);
+            $parents = [];
+            foreach ($children as $child) {
+                if (isset($seen[$child->uuid])) {
+                    continue;
+                }
+                $seen[$child->uuid] = true;
+                $parents[] = $child->uuid;
+            }
+            static::query()->whereIn('uuid', $parents)->whereNull('revoked_at')->update(['revoked_at' => now()]);
         }
 
         return $this;

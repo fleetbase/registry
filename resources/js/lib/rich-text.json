@@ -1,0 +1,5 @@
+{
+    "tags": ["a", "b", "blockquote", "br", "caption", "code", "dd", "del", "div", "dl", "dt", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "i", "ins", "kbd", "li", "mark", "ol", "p", "pre", "s", "small", "span", "strong", "sub", "sup", "table", "tbody", "td", "tfoot", "th", "thead", "tr", "u", "ul"],
+    "attributes": ["href", "title", "colspan", "rowspan"],
+    "schemes": ["http", "https", "mailto"]
+}

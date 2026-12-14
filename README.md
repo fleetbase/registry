@@ -291,7 +291,7 @@ repository. See [Trusted publishing](docs/trusted-publishing.md).
 
 | Path | For | Auth | Reference |
 | --- | --- | --- | --- |
-| `/v1/auth/*`, `/v1/account/*`, `/v1/organizations/*` | Accounts, tokens, organizations and members | None to sign in; then a personal token or the website session | [API](docs/api.md#auth-and-account) |
+| `/v1/auth/*`, `/v1/account/*`, `/v1/organizations/*` | Accounts, tokens, organizations and members | None to sign in; then the website session, or a personal token with the scope the route names (`read` for organization reads, `*` for changes and money) | [API](docs/api.md#auth-and-account) |
 | `/v1/catalog/*` | Listings, releases, publishers, categories | None (a token reveals private listings) | [API](docs/api.md#public-catalog) |
 | `/v1/publisher/*` | Listings, media, prices, releases, access grants, stats | `publish` scope | [API](docs/api.md#publisher-api) |
 | `/v1/admin/*` | Review queue, suspensions, featuring, licences, fees, finance | `review` scope and a staff organization | [API](docs/api.md#admin-api) |
