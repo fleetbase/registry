@@ -60,11 +60,12 @@ class Grants
         $instances = $this->instanceUuids($organization, $input['instances'] ?? null);
 
         $licence = DB::transaction(function () use ($extension, $organization, $input, $instances) {
+            // An expired grant is no access: a new one may replace it.
             $existing = Licence::query()
+                ->active()
                 ->where('extension_uuid', $extension->uuid)
                 ->where('organization_uuid', $organization->uuid)
                 ->where('kind', Licence::KIND_GRANT)
-                ->where('status', Licence::STATUS_ACTIVE)
                 ->lockForUpdate()
                 ->first();
 

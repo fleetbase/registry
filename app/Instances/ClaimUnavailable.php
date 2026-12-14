@@ -12,6 +12,6 @@ class ClaimUnavailable extends RuntimeException
 {
     public function __construct()
     {
-        parent::__construct('This link was already used or has expired. Ask for a new one from the Extensions page of your Fleetbase console.');
+        parent::__construct('This link was already used or has expired. Send a new one from your Fleetbase console: Admin → Registry Config.');
     }
 }
