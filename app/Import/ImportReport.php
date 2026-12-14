@@ -42,6 +42,7 @@ class ImportReport
         'duplicate_purchase' => 'Repeat purchases of one extension by one buyer (each imported with its own licence)',
         'icon_missing' => 'Icons or screenshots whose file could not be retrieved',
         'username_taken' => 'Usernames already taken by another account (left empty)',
+        'fleetbase_user_taken' => 'Fleetbase users already connected to another account (not connected)',
         'conflict' => 'Rows that conflict with records created in the service (not imported)',
     ];
 

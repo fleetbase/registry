@@ -103,3 +103,19 @@ it('moves the service info to GET /v1', function () {
         ->assertJsonPath('version', json_decode(file_get_contents(base_path('composer.json')), true)['version'])
         ->assertJsonPath('catalog', url('/v1/catalog/extensions'));
 });
+
+it('filters Discover by tag, as the tag links on an extension page do', function () {
+    $tagged = makePackage('npm', '@acme/samsara-engine', extension: ['name' => 'Samsara', 'slug' => 'samsara', 'tags' => ['telematics']]);
+    makeRelease($tagged, '1.0.0');
+    $other = makePackage('npm', '@acme/other-engine', extension: ['name' => 'Other', 'slug' => 'other', 'tags' => ['billing']]);
+    makeRelease($other, '1.0.0');
+
+    $this->get('/?tag=telematics')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Discover/Index')
+            ->where('filters', ['tag' => 'telematics'])
+            ->has('results.data', 1)
+            ->where('results.data.0.slug', 'samsara')
+            ->where('registry.licence_seats', 5));
+});

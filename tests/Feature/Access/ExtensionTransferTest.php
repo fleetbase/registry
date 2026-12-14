@@ -16,6 +16,7 @@ use App\Models\LicenceActivation;
 use App\Models\Membership;
 use App\Models\Organization;
 use App\Models\Release;
+use App\Models\Subscription;
 use App\Models\Token;
 use App\Models\TrustedPublisher;
 use App\Releases\PackageNamespaces;
@@ -254,13 +255,21 @@ it('refuses a listing with reserved package names unless the receiver is a staff
     expect($listing->fresh()->organization_uuid)->toBe($second->uuid);
 });
 
-it('refuses paid listings, listings with sales and listings with a checkout in progress', function () {
+it('refuses paid listings, listings with sales or subscriptions and listings with a checkout in progress', function () {
     $paid = Extension::factory()->paid()->for($this->publisher)->create();
     offerTransfer($this->owner, $paid, $this->client)->assertUnprocessable()->assertJsonValidationErrors('extension', 'fields');
 
     $sold = Extension::factory()->free()->for($this->publisher)->create();
     recordedSale($sold, Organization::factory()->create());
     offerTransfer($this->owner, $sold, $this->client)->assertUnprocessable()->assertJsonValidationErrors('extension', 'fields');
+
+    // A listing that was sold by subscription and is free now: its subscription history stays with the owner.
+    $subscribed = Extension::factory()->free()->for($this->publisher)->create();
+    Subscription::create([
+        'extension_uuid' => $subscribed->uuid, 'organization_uuid' => Organization::factory()->create()->uuid,
+        'stripe_subscription_id' => 'sub_transfer_test', 'status' => 'canceled', 'interval' => 'month', 'amount' => 900,
+    ]);
+    offerTransfer($this->owner, $subscribed, $this->client)->assertUnprocessable()->assertJsonValidationErrors('extension', 'fields');
 
     $checkingOut = Extension::factory()->free()->for($this->publisher)->create();
     $checkout = Checkout::create([

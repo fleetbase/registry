@@ -295,7 +295,7 @@ export default function StudioEditor({ extension, releases = [], categories = []
                                 </div>
                                 <Field
                                     label="Short description"
-                                    help={help('description', `Shown on cards and in search. ${[...(draft.description ?? '')].length} characters; more than 12 needed.`)}
+                                    help={help('description', `Used in search, and as the overview when there is none. ${[...(draft.description ?? '')].length} characters; more than 12 needed.`)}
                                     error={error('description')}
                                 >
                                     {(id, aria) => <textarea id={id} {...aria} className="textarea" style={{ minHeight: 72 }} {...bind('description')} />}

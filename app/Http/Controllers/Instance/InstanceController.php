@@ -7,6 +7,7 @@ use App\Http\Requests\Instance\NameOwnerRequest;
 use App\Http\Requests\Instance\RegisterCloudInstanceRequest;
 use App\Http\Requests\Instance\RegisterInstanceRequest;
 use App\Http\Requests\Instance\RegisterSelfRequest;
+use App\Http\Requests\Instance\ReportVersionsRequest;
 use App\Http\Resources\ExtensionReferenceResource;
 use App\Http\Resources\InstanceResource;
 use App\Http\Resources\LicenceResource;
@@ -152,7 +153,8 @@ class InstanceController extends Controller
         }
 
         $host = (string) $request->input('host');
-        if ((new Instance(['host' => $host]))->hostname() === null) {
+        $hostname = (new Instance(['host' => $host]))->hostname();
+        if ($hostname === null) {
             return response()->error('host must be the URL or host name of the instance.', 422);
         }
 
@@ -167,7 +169,8 @@ class InstanceController extends Controller
         }
 
         $attributes = [
-            'name' => $request->input('name'),
+            // The default app name (`Fleetbase`) says nothing about the instance: its host does
+            'name' => Instance::nameFor($request->input('name'), $hostname),
             'host' => $host,
             'console_version' => $request->input('console_version'),
             'api_version' => $request->input('api_version'),
@@ -178,11 +181,17 @@ class InstanceController extends Controller
         [$instance, $plain] = DB::transaction(function () use ($request, $attributes, $previous) {
             if ($previous) {
                 $instance = tap($previous)->update($attributes);
+                // An organization nobody claimed takes the name sent with the owner, else the host's
+                // instead of the default app name it was given by an earlier registration
+                $instance->adoptHostName($request->input('organization_name'));
+                $instance->save();
             } else {
-                $name = trim((string) ($request->input('organization_name') ?: $request->input('name')));
+                // The name sent with the owner (their company), else the instance's: the app name, or the host
+                $name = trim((string) ($request->input('organization_name') ?: $attributes['name']));
                 $organization = Organization::create([
                     // Never a bare name: anyone can send any name here, so it must not take a slug a publisher would want.
-                    'slug' => Str::limit(Utils::slugify($name), 40, '').'-'.Str::lower(Str::random(8)),
+                    // A host name keeps its dots apart: fleet.acme.com is fleet-acme-com-…
+                    'slug' => Str::limit(trim(Utils::slugify(str_replace('.', ' ', $name)), '-'), 40, '').'-'.Str::lower(Str::random(8)),
                     'name' => $name,
                     'is_personal' => false,
                     'meta' => ['auto_registered' => true],
@@ -209,6 +218,39 @@ class InstanceController extends Controller
         }
 
         return $this->registered($request, $instance->refresh(), $plain, $matched !== null);
+    }
+
+    /**
+     * PATCH /v1/instances/me — the instance reports the versions it runs now, after an upgrade,
+     * without registering again (its token stays). Updates and compatibility are answered from
+     * them. An instance that registered itself, has no owner yet and is still called by the
+     * default app name is named after its host here too, and so is its unclaimed organization.
+     * 200 with the instance; `instance.versions_reported` is recorded when a version changed.
+     */
+    public function update(ReportVersionsRequest $request): JsonResponse
+    {
+        /** @var Instance $instance */
+        $instance = $request->user();
+        $before = ['console_version' => $instance->console_version, 'api_version' => $instance->api_version];
+
+        $instance->fill(array_filter($request->only(['console_version', 'api_version']), fn ($value) => is_string($value) && trim($value) !== ''));
+        $renamed = $instance->adoptHostName();
+        $versionsChanged = $instance->isDirty(['console_version', 'api_version']);
+        $instance->last_seen_at = now();
+        $instance->save();
+
+        if ($versionsChanged) {
+            Event::record('instance.versions_reported', $instance, null, [
+                'from' => $before,
+                'to' => ['console_version' => $instance->console_version, 'api_version' => $instance->api_version],
+            ], $request->ip());
+        }
+
+        if ($renamed !== null) {
+            Event::record('organization.renamed', $instance->organization, null, ['from' => $renamed, 'to' => $instance->organization->name, 'reason' => 'generic_name'], $request->ip());
+        }
+
+        return response()->json(['instance' => (new InstanceResource($instance->load('organization')))->resolve($request)]);
     }
 
     /**
@@ -298,7 +340,7 @@ class InstanceController extends Controller
 
         $licences = Licence::query()
             ->where('organization_uuid', $instance->licensingOrganizationUuid())
-            ->with(['extension', 'purchase'])
+            ->with(['extension', 'purchase', 'subscription'])
             ->withCount('activeActivations')
             ->addSelect(['activated_here' => LicenceActivation::query()
                 ->selectRaw('count(*)')

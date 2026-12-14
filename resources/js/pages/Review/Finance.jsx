@@ -8,8 +8,8 @@ import { EmptyState, Field, Note, PageHeader } from '../../components/Ui';
 import { ReviewTabs, useAction } from '../../components/review/Parts';
 import { monthLabel, refundError, refundSplit, toMajor, toMinor } from '../../components/review/finance';
 import { api } from '../../lib/api';
-import { money, plural, shortDate } from '../../lib/format';
-import { purchaseStatus } from '../../lib/statuses';
+import { money, planLabel, plural, shortDate } from '../../lib/format';
+import { purchaseStatus, subscriptionEnded, subscriptionStatus } from '../../lib/statuses';
 
 const RIGHT = { textAlign: 'right' };
 const REASONS = [
@@ -25,18 +25,20 @@ function query(values) {
 
 /**
  * Finance: Fleetbase's fee revenue, refunds and disputes over a date range, per month and per
- * publisher, with a monthly CSV, and every purchase in the range with a refund action.
+ * publisher, with a monthly CSV, every purchase in the range with a refund action, and the
+ * subscriptions as they stand now with a cancel action.
  */
-export default function Finance({ summary = {}, purchases, filters = {}, stripe = {}, counts = {} }) {
+export default function Finance({ summary = {}, purchases, subscriptions, filters = {}, stripe = {}, counts = {} }) {
     const [from, setFrom] = useState(filters.from ?? '');
     const [to, setTo] = useState(filters.to ?? '');
     const [refunding, setRefunding] = useState(null);
+    const [cancelling, setCancelling] = useState(null);
     const range = query({ from, to });
     const csv = new URLSearchParams(query({ from: summary.from, to: summary.to })).toString();
 
     function apply(event) {
         event.preventDefault();
-        router.get('/review/finance', query({ ...range, status: filters.status, publisher: filters.publisher }), { preserveScroll: true });
+        router.get('/review/finance', query({ ...range, status: filters.status, publisher: filters.publisher, subscriptions: filters.subscriptions }), { preserveScroll: true });
     }
 
     return (
@@ -93,9 +95,12 @@ export default function Finance({ summary = {}, purchases, filters = {}, stripe 
                         rowKey={(row) => `${row.organization?.id ?? 'none'}-${row.currency}`}
                     />
                     <Purchases purchases={purchases} filters={filters} range={range} publishers={summary.publishers ?? []} stripe={stripe} onRefund={setRefunding} />
+                    <Recurring figures={summary.subscriptions ?? []} />
+                    <Subscriptions subscriptions={subscriptions} filters={filters} range={range} stripe={stripe} onCancel={setCancelling} />
                 </div>
             </div>
             <RefundDialog open={Boolean(refunding)} purchase={refunding} onClose={() => setRefunding(null)} />
+            {cancelling && <CancelSubscriptionForm key={cancelling.id} subscription={cancelling} onClose={() => setCancelling(null)} />}
         </SiteLayout>
     );
 }
@@ -213,7 +218,10 @@ function Purchases({ purchases, filters, range, publishers, stripe, onRefund }) 
     const options = [...new Map(publishers.filter((row) => row.organization).map((row) => [row.organization.slug, row.organization.name])).entries()];
 
     function visit(changes) {
-        router.get('/review/finance', query({ ...range, status: filters.status, publisher: filters.publisher, ...changes }), { preserveScroll: true, only: ['purchases', 'filters'] });
+        router.get('/review/finance', query({ ...range, status: filters.status, publisher: filters.publisher, subscriptions: filters.subscriptions, ...changes }), {
+            preserveScroll: true,
+            only: ['purchases', 'filters'],
+        });
     }
 
     return (
@@ -333,6 +341,216 @@ function Purchases({ purchases, filters, range, publishers, stripe, onRefund }) 
                 </div>
             )}
         </section>
+    );
+}
+
+const SUBSCRIPTION_FILTERS = [
+    ['', 'Live'],
+    ['ending', 'Set to end'],
+    ['ended', 'Ended'],
+    ['all', 'All'],
+];
+
+/** Live subscriptions now, per currency: not part of the date range. */
+function Recurring({ figures }) {
+    return figures.map((row) => (
+        <section key={row.currency} className="grid4" aria-label={`Subscriptions in ${row.currency}`} data-recurring={row.currency}>
+            <Stat
+                label={`Recurring fee revenue (${row.currency})`}
+                value={`${money(row.fee_mrr, row.currency)}/mo`}
+                hint="Fleetbase’s fee on subscriptions being billed now"
+                data-stat="fee_mrr"
+            />
+            <Stat label="Recurring sales" value={`${money(row.mrr, row.currency)}/mo`} hint="Before tax; a yearly plan counts a twelfth" data-stat="mrr" />
+            <Stat label="Subscribers" value={row.subscribers} hint={row.trialing ? `${row.trialing} in a free trial` : 'None in a free trial'} data-stat="subscribers" />
+            <Stat label="At risk" value={row.ending + row.past_due} hint={`${row.ending} set to end, ${plural(row.past_due, 'payment')} failing`} data-stat="at_risk" />
+        </section>
+    ));
+}
+
+/** Why a subscription is ending or ended, in staff's words. */
+const CANCEL_REASONS = {
+    buyer: 'Cancelled by the customer',
+    publisher_payouts: 'Publisher cannot be paid',
+    listing: 'Listing suspended or made free',
+    staff: 'Cancelled by Fleetbase',
+    unbillable: 'Renewal could not be billed',
+    refunded: 'Latest invoice refunded',
+    disputed: 'Payment disputed',
+};
+
+/** Subscriptions as they stand now, newest first, with Cancel. */
+function Subscriptions({ subscriptions, filters, range, stripe, onCancel }) {
+    const rows = subscriptions?.data ?? [];
+    const total = subscriptions?.meta?.total ?? rows.length;
+
+    function show(value) {
+        router.get('/review/finance', query({ ...range, status: filters.status, publisher: filters.publisher, subscriptions: value }), {
+            preserveScroll: true,
+            only: ['subscriptions', 'filters'],
+        });
+    }
+
+    return (
+        <section className="card" aria-labelledby="h-subscriptions" data-subscriptions>
+            <div className="card-head row between wrapflex" style={{ gap: 12 }}>
+                <h2 id="h-subscriptions" className="h3">
+                    Subscriptions
+                </h2>
+                <label className="field">
+                    <span className="sr-only">Show</span>
+                    <select className="select" value={filters.subscriptions ?? ''} onChange={(e) => show(e.target.value)} data-filter="subscriptions">
+                        {SUBSCRIPTION_FILTERS.map(([value, label]) => (
+                            <option key={value} value={value}>
+                                {label}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+            </div>
+            {rows.length === 0 ? (
+                <div className="card-body">
+                    <p className="small muted">No subscriptions to show.</p>
+                </div>
+            ) : (
+                <div className="tbl-wrap">
+                    <table className="tbl">
+                        <thead>
+                            <tr>
+                                <th scope="col">Started</th>
+                                <th scope="col">Extension</th>
+                                <th scope="col">Customer</th>
+                                <th scope="col">Plan</th>
+                                <th scope="col">Status</th>
+                                <th scope="col">Next</th>
+                                <th scope="col">
+                                    <span className="sr-only">Actions</span>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {rows.map((row) => {
+                                const s = subscriptionStatus(row);
+                                const ended = subscriptionEnded(row);
+                                const reason = CANCEL_REASONS[row.cancel_reason];
+                                return (
+                                    <tr key={row.id} data-subscription={row.id}>
+                                        <td className="nowrap">{shortDate(row.created_at)}</td>
+                                        <td>
+                                            {row.extension?.name ?? 'Removed extension'}
+                                            <span className="xs muted" style={{ display: 'block' }}>
+                                                {row.publisher?.name ?? 'Unknown publisher'}
+                                            </span>
+                                        </td>
+                                        <td>{row.customer?.name ?? '—'}</td>
+                                        <td className="num nowrap">
+                                            {planLabel(row, row.currency)}
+                                            <span className="xs muted" style={{ display: 'block' }}>
+                                                {row.fee_rate_bps / 100}% fee
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <StatusChip tone={s.tone} icon={s.icon}>
+                                                {s.label}
+                                            </StatusChip>
+                                        </td>
+                                        <td className="small">
+                                            {ended
+                                                ? `Ended ${shortDate(row.ended_at ?? row.canceled_at)}`
+                                                : row.cancel_at_period_end
+                                                  ? `Ends ${shortDate(row.current_period_end)}`
+                                                  : row.status === 'trialing'
+                                                    ? `First charge ${shortDate(row.trial_ends_at ?? row.current_period_end)}`
+                                                    : `Renews ${shortDate(row.current_period_end)}`}
+                                            {reason && (ended || row.cancel_at_period_end) && (
+                                                <span className="xs muted" style={{ display: 'block' }}>
+                                                    {reason}
+                                                </span>
+                                            )}
+                                        </td>
+                                        <td style={RIGHT}>
+                                            {!ended && stripe.configured && (
+                                                <button type="button" className="btn btn-sm" onClick={() => onCancel(row)} data-cancel={row.id}>
+                                                    Cancel
+                                                </button>
+                                            )}
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </div>
+            )}
+            {total > rows.length && (
+                <div className="card-body">
+                    <p className="xs muted">
+                        Showing the newest {rows.length} of {total}. The rest are in <code>GET /v1/admin/subscriptions</code>.
+                    </p>
+                </div>
+            )}
+        </section>
+    );
+}
+
+/** Cancel a subscription for its buyer or publisher: at the end of the paid period, or at once. */
+function CancelSubscriptionForm({ subscription, onClose }) {
+    const [when, setWhen] = useState(subscription.cancel_at_period_end ? 'now' : 'period_end');
+    const [note, setNote] = useState('');
+    const { run, busy } = useAction();
+    const name = subscription.extension?.name ?? 'this extension';
+    const customer = subscription.customer?.name ?? 'The customer';
+    const now = when === 'now';
+
+    function submit() {
+        if (busy) {
+            return;
+        }
+        run(() => api.post(`/admin/subscriptions/${subscription.id}/cancel`, query({ now: now || undefined, note: note.trim() })), {
+            success: now ? `${customer}’s subscription to ${name} has ended.` : `${customer}’s subscription to ${name} ends on ${shortDate(subscription.current_period_end)}.`,
+            onDone: onClose,
+        });
+    }
+
+    return (
+        <Dialog
+            open
+            onClose={onClose}
+            title={`Cancel ${customer}’s subscription to ${name}?`}
+            labelledBy="cancel-subscription-title"
+            footer={
+                <>
+                    <button type="button" className="btn" onClick={onClose}>
+                        Keep subscription
+                    </button>
+                    <button type="button" className="btn btn-danger-solid" aria-disabled={busy} onClick={submit} data-confirm-cancel>
+                        {busy && <Icon name="spinner" spin />}
+                        {now ? 'End it now' : 'Cancel at period end'}
+                    </button>
+                </>
+            }
+        >
+            <div className="stack">
+                <fieldset className="col" style={{ gap: 8, border: 0, padding: 0, margin: 0 }}>
+                    <legend className="label">When</legend>
+                    <label className="row" style={{ gap: 8, alignItems: 'flex-start', flexWrap: 'nowrap' }}>
+                        <input type="radio" name="when" value="period_end" checked={!now} disabled={subscription.cancel_at_period_end} onChange={() => setWhen('period_end')} />
+                        <span className="small">
+                            At the end of the paid period, {shortDate(subscription.current_period_end)}. {customer} keeps {name} until then and is not charged again.
+                            {subscription.cancel_at_period_end && ' It is already set to end then.'}
+                        </span>
+                    </label>
+                    <label className="row" style={{ gap: 8, alignItems: 'flex-start', flexWrap: 'nowrap' }}>
+                        <input type="radio" name="when" value="now" checked={now} onChange={() => setWhen('now')} />
+                        <span className="small">Now. The licence expires at once. Nothing is refunded: refund the invoice under Purchases if one is due.</span>
+                    </label>
+                </fieldset>
+                <Field label="Note" optional help="Kept in the audit log, not shown to the customer.">
+                    {(id, aria) => <textarea id={id} {...aria} className="textarea" value={note} onChange={(e) => setNote(e.target.value)} data-cancel-note />}
+                </Field>
+                <p className="small muted">The customer is emailed, and cannot resume a subscription Fleetbase cancelled.</p>
+            </div>
+        </Dialog>
     );
 }
 

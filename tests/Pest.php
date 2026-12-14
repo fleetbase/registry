@@ -16,6 +16,7 @@ require_once __DIR__.'/Helpers/releases.php';
 require_once __DIR__.'/Helpers/website.php';
 require_once __DIR__.'/Helpers/session.php';
 require_once __DIR__.'/Helpers/stripe.php';
+require_once __DIR__.'/Helpers/subscriptions.php';
 require_once __DIR__.'/Helpers/commerce.php';
 require_once __DIR__.'/Helpers/analytics.php';
 require_once __DIR__.'/Helpers/access.php';

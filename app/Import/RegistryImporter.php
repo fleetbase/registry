@@ -406,6 +406,8 @@ class RegistryImporter
                 'timezone' => $user->timezone ?? null,
                 'created_at' => $this->date($user->created_at ?? null),
                 'meta' => array_filter(['source' => 'users', 'public_id' => $user->public_id ?? null]),
+                // The `sub` of this user's Fleetbase ID token, so Sign in with Fleetbase reaches the account.
+                'fleetbase_sub' => $user->public_id ?? null,
             ], $user->password ?? null);
 
             if (! $organization) {
@@ -423,7 +425,9 @@ class RegistryImporter
      * Find or create the account for a source person, matched on `source_uuid`. A person
      * whose email already belongs to another account (created in the service, or imported
      * from the other source table) is mapped onto that account without changing it.
-     * Password hashes are copied verbatim (bcrypt, as core-api).
+     * Password hashes are copied verbatim (bcrypt, as core-api). `fleetbase_sub` is set when the
+     * account is created and no other account has it; a later run leaves it as the account has it
+     * (the owner may have disconnected Fleetbase).
      */
     protected function importAccount(string $sourceUuid, string $sourceTable, array $attributes, ?string $passwordHash): Account
     {
@@ -442,6 +446,16 @@ class RegistryImporter
         }
 
         $account ??= new Account;
+
+        $fleetbaseSub = $attributes['fleetbase_sub'] ?? null;
+        unset($attributes['fleetbase_sub']);
+        if (! $account->exists && $fleetbaseSub !== null) {
+            if (Account::withTrashed()->where('fleetbase_sub', $fleetbaseSub)->exists()) {
+                $this->report->anomaly('fleetbase_user_taken', ['fleetbase_sub' => $fleetbaseSub, 'source' => $sourceTable, 'uuid' => $sourceUuid]);
+            } else {
+                $attributes['fleetbase_sub'] = $fleetbaseSub;
+            }
+        }
 
         // Usernames are set once; a taken username is left empty rather than renamed.
         $username = $attributes['username'] ?? null;
@@ -525,7 +539,14 @@ class RegistryImporter
             }
 
             if ($this->bool($row->subscription_required ?? false)) {
-                $this->report->anomaly('subscription', ['table' => 'registry_extensions', 'uuid' => $row->uuid, 'name' => $row->name]);
+                $this->report->anomaly('subscription', ['table' => 'registry_extensions', 'uuid' => $row->uuid, 'name' => $row->name] + $this->subscriptionTerms($row, [
+                    'price' => 'price',
+                    'currency' => 'currency',
+                    'billing_period' => 'subscription_billing_period',
+                    'model' => 'subscription_model',
+                    'amount' => 'subscription_amount',
+                    'tiers' => 'subscription_tiers',
+                ]));
             }
 
             $extension = Extension::withTrashed()->where('source_uuid', $row->uuid)->first() ?? new Extension;
@@ -899,7 +920,11 @@ class RegistryImporter
             }
 
             if ($this->bool($row->is_subcription ?? false)) {
-                $this->report->anomaly('subscription', ['table' => 'registry_extension_purchases', 'uuid' => $row->uuid, 'extension' => $extension->slug]);
+                $this->report->anomaly('subscription', ['table' => 'registry_extension_purchases', 'uuid' => $row->uuid, 'extension' => $extension->slug, 'buyer' => $buyer->slug] + $this->subscriptionTerms($row, [
+                    'price' => 'locked_price',
+                    'billing_period' => 'subscription_billing_period',
+                    'model' => 'subscription_model',
+                ]));
             }
 
             $key = $extension->uuid.'|'.$buyer->uuid;
@@ -1349,6 +1374,32 @@ class RegistryImporter
         $contents = $meta[$file] ?? null;
 
         return $path === null ? $contents : data_get($contents, $path);
+    }
+
+    /**
+     * What the old console recorded about a subscription it never billed as one, for the report:
+     * the columns the row has, under the names given. Tiers are decoded when they are JSON.
+     *
+     * @param  array<string, string>  $columns  report key => source column
+     * @return array<string, mixed>
+     */
+    protected function subscriptionTerms(object $row, array $columns): array
+    {
+        $terms = [];
+        foreach ($columns as $key => $column) {
+            $value = $row->{$column} ?? null;
+            if ($value === null || $value === '') {
+                continue;
+            }
+            $terms[$key] = match ($key) {
+                'price', 'amount' => (int) $value,
+                'currency' => strtoupper((string) $value),
+                'tiers' => $this->json($value) ?? $value,
+                default => $value,
+            };
+        }
+
+        return $terms;
     }
 
     protected function bool(mixed $value): bool

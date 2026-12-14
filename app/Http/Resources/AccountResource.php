@@ -17,7 +17,8 @@ class AccountResource extends FleetbaseResource
             'email' => $this->email,
             'avatar_url' => $this->avatar_url,
             'github_login' => $this->github_login,
-            // False for accounts created with GitHub until they set one with Forgot password.
+            'fleetbase_connected' => $this->fleetbase_sub !== null,
+            // False for accounts created with GitHub or Fleetbase until they set one with Forgot password.
             'has_password' => $this->password !== null,
             'timezone' => $this->timezone,
             'status' => $this->status,

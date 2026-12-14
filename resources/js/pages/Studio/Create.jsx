@@ -7,12 +7,13 @@ import { Field, Note, Segmented } from '../../components/Ui';
 import { publishingOrganizations } from '../../components/studio/StudioChrome';
 import { AvailabilityChip, AvailabilityLine, usePackageAvailability } from '../../components/studio/availability';
 import { api } from '../../lib/api';
+import { HOSTINGS } from '../../lib/statuses';
 import '../../components/studio/studio.css';
 
 const HOSTING = [
-    { value: 'both', label: 'Cloud and self-hosted', help: 'Offered on Fleetbase Cloud and installable on self-hosted servers.' },
-    { value: 'cloud', label: 'Cloud only', help: 'Only on Fleetbase Cloud consoles.' },
-    { value: 'self_hosted', label: 'Self-hosted', help: 'Installed with the CLI on the operator’s own server.' },
+    { value: 'both', label: HOSTINGS.both, help: 'Offered on Fleetbase Cloud and installable on self-hosted servers.' },
+    { value: 'cloud', label: HOSTINGS.cloud, help: 'Only on Fleetbase Cloud consoles.' },
+    { value: 'self_hosted', label: HOSTINGS.self_hosted, help: 'Not offered on Fleetbase Cloud; installed on the operator’s own server, from its console or the CLI.' },
 ];
 
 /** The slug the registry derives from a name (Laravel's Str::slug for ASCII names). */

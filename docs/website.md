@@ -28,6 +28,7 @@ a website page (unknown paths render the website's 404).
 | `/`, `/extensions/{slug}`, `/publishers/{slug}` | Discover, extension, publisher (private listings only for members of an organization with access) |
 | `/sign-in`, `/register`, `/verify`, `/forgot-password` | Account access |
 | `/auth/github`, `/auth/github/callback` | Sign in with GitHub (redirects; see [Sign in with GitHub](api.md#auth-and-account)) |
+| `/auth/fleetbase`, `/auth/fleetbase/callback` | Sign in with Fleetbase (redirects; see [Sign in with Fleetbase](api.md#auth-and-account)) |
 | `/instances/link/{token}` | The link emailed to the administrator of an install that registered itself: create the account for that address (name and password) or, signed in as the account that has it, confirm; or "This wasn't me". Sent with `Referrer-Policy: no-referrer` and never cached (see [Self-registration](instances.md#self-registration)) |
 | `/account/profile`, `/account/organizations/{slug?}`, `/account/tokens` | Account |
 | `/account/billing/{slug?}[?handoff=]` | Billing: purchases, receipts, licences and their instances; Finalizing after a website checkout |

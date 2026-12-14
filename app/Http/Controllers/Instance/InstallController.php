@@ -193,7 +193,7 @@ class InstallController extends Controller
         }
 
         if ($extension->hosting !== Extension::HOSTING_BOTH && $extension->hosting !== $instance->hostingKind()) {
-            return "This extension is only available for {$extension->hosting} instances.";
+            return 'This extension is only available for '.(Extension::HOSTING_INSTANCE_LABELS[$extension->hosting] ?? $extension->hosting).' instances.';
         }
 
         return null;

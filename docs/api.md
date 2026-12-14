@@ -8,7 +8,7 @@ validation failures add a `fields` map. Resources are returned unwrapped; paged 
 
 | Method and path | Purpose |
 | --- | --- |
-| `POST /v1/auth/register` | name, email, password, optional username. Creates the account (status `pending_verification`) and a personal organization, emails a 6-digit code |
+| `POST /v1/auth/register` | name, email, password, optional username and organization_name (the personal organization's name; defaults to name). Creates the account (status `pending_verification`) and a personal organization, emails a 6-digit code |
 | `POST /v1/auth/verify` | email + code. Activates the account |
 | `POST /v1/auth/verify/resend` | email. Sends a new code for unverified accounts |
 | `POST /v1/auth/password/forgot` | email. Always 202 with the same body; an existing, unsuspended account gets a 6-digit reset code by email (30 minutes) |
@@ -22,9 +22,10 @@ validation failures add a `fields` map. Resources are returned unwrapped; paged 
 | `PATCH /v1/account` | name, username, timezone |
 | `POST /v1/account/password` | current_password, password, password_confirmation. Also ends the account's other website sessions |
 | `DELETE /v1/account/github` | Disconnects GitHub; returns the account. 422 when GitHub is not connected, or (`code: password_required`) when the account has no password to sign in with |
+| `DELETE /v1/account/fleetbase` | Disconnects Fleetbase; returns the account (`fleetbase_connected`). 422 when Fleetbase is not connected, or (`code: password_required`) when the account has no password to sign in with |
 | `GET /v1/account/tokens` | The caller's tokens, masked (`flbp_…a1b2`) |
-| `POST /v1/account/tokens` | name, scopes (`read`, `publish`, `install`, `instance:register`, `review`, `admin`, `*`), expires_in_days (max 365), optional organization. Plaintext returned once |
-| `DELETE /v1/account/tokens/{id}` | Revoke |
+| `POST /v1/account/tokens` | name, scopes (`read`, `publish`, `install`, `instance:register`, `review`, `admin`, `*`), expires_in_days (max 365), optional organization. Plaintext returned once. Called with a personal token, the new token is never wider than the caller (see below); 403 otherwise |
+| `DELETE /v1/account/tokens/{id}` | Revoke; also revokes the tokens it created. A token without `*` may revoke only itself and the tokens it created |
 | `GET /v1/organizations` | The caller's organizations with role and member count |
 | `POST /v1/organizations` | name, optional slug, website, bio. The caller becomes owner |
 | `GET /v1/organizations/{slug}` | Profile and members (members only) |
@@ -34,8 +35,20 @@ validation failures add a `fields` map. Resources are returned unwrapped; paged 
 | `DELETE /v1/organizations/{slug}/members/{account}` | Owner or admin, or a member leaving. The last owner cannot be removed or demoted |
 | `POST /v1/account/instance-codes` | Optional organization (slug or id). Mints a single-use instance registration code (`XXXX-XXXX-XXXX-XXXX`) valid 15 minutes. Needs the `instance:register` scope and the owner or admin role; defaults to the token's organization, else the personal one |
 
+**Scopes on account and organization routes.** Any personal token reads `GET /v1/account` and
+lists `GET /v1/account/tokens`, whatever its scopes (`flb login` and `flb whoami` need them).
+`GET /v1/organizations`, `GET /v1/organizations/{slug}` and the organization stats need `read`.
+Changes to the account (profile, password, GitHub, Fleetbase) or an organization (create, update, members),
+Stripe Connect, payouts and billing need `*`; website checkout (`/v1/purchases/*`) needs
+`install`. The website session holds `*`. A personal token that creates a token
+(`POST /v1/account/tokens`) passes on only scopes it holds (`*` only from `*`), pins the new
+token to its own organization when it is pinned, never gives it a later expiry than its own, and
+is recorded as its parent: revoking it revokes the tokens it created.
+
 **Website sessions.** Every account, organization, publisher and admin route takes either a
-Bearer `flbp_` token or the website's session cookie (`auth:token,web`). Signing in through
+Bearer `flbp_` token or the website's session cookie (`auth:token,web`), except the admin
+console's writes (suspend an account, revoke an instance or a token, verify an organization),
+which take only the website session. Signing in through
 `POST /v1/auth/session` issues an `flbs_` token row that never leaves the server; the session
 holds its id, it expires with `SESSION_LIFETIME` and slides forward while used, and it is
 revoked on sign-out. Requests without a Bearer header that carry the session or `XSRF-TOKEN`
@@ -59,6 +72,47 @@ already, the callback connects GitHub to the current account instead (refused wh
 account has that GitHub user). Suspended accounts, a cancelled or expired GitHub round trip and
 a GitHub user without a verified email go back to `/sign-in` with a message.
 
+**Sign in with Fleetbase.** The registry is an OpenID Connect client of one Fleetbase API. Set
+`FLEETBASE_OAUTH_ISSUER` (that API's base URL, for example `https://api.fleetbase.io`, with no
+path), `FLEETBASE_OAUTH_CLIENT_ID` and `FLEETBASE_OAUTH_CLIENT_SECRET`; the website shows
+"Continue with Fleetbase" only then (`auth.providers.fleetbase`). Create the OAuth app on that
+Fleetbase, with the registry's callback as its only redirect URI and the identity scopes only:
+
+```bash
+php artisan oauth-server:client create \
+  --name="Fleetbase Extensions" \
+  --redirect=https://registry.example.com/auth/fleetbase/callback \
+  --scope=openid --scope=profile --scope=email \
+  --official
+```
+
+or in the Fleetbase console under Admin, Auth Config, OAuth Apps. The callback is
+`FLEETBASE_OAUTH_REDIRECT_URI`, by default `{APP_URL}/auth/fleetbase/callback`, and must equal
+the app's redirect URI exactly. Fleetbase must sign with a stable key (`OAUTH_SERVER_PRIVATE_KEY`
+and `OAUTH_SERVER_PUBLIC_KEY` in its environment) so every API container publishes the same one.
+
+`GET /auth/fleetbase` reads `{issuer}/.well-known/openid-configuration` (cached for an hour; it
+must name the issuer and keep its endpoints under it) and sends the browser to Fleetbase with
+`openid profile email`, PKCE (S256), `state` and a `nonce`. The callback checks `state` and the
+`iss` Fleetbase returns, exchanges the code, and verifies the ID token: RS256 against the
+issuer's keys (refetched once for an unknown key id), `iss`, `aud`, expiry and the nonce. No
+Fleetbase token is stored and none is revoked, so the Fleetbase grant stays and later sign-ins
+skip Fleetbase's consent screen.
+
+The ID token's `sub` (the Fleetbase user's public id) is the link, kept in
+`accounts.fleetbase_sub`, one account per Fleetbase user. The callback signs in the account with
+that `sub`, else the account whose email is the Fleetbase user's verified email (and links it),
+else creates an account (personal organization, a username from the email, email verified, no
+password), then signs the website in like `POST /v1/auth/session`. Accounts imported from
+Fleetbase users already carry their `sub`, so they sign in without their old password as long as
+the issuer is the Fleetbase they were imported from. `FLEETBASE_OAUTH_LINK_BY_EMAIL=false` turns
+the email match off: an existing account then signs in with its password and connects Fleetbase
+from its profile. Signed in already, the callback connects Fleetbase to the current account
+instead (refused when another account has that Fleetbase user). Suspended and deleted accounts,
+a cancelled or expired round trip, a sign-in that cannot be verified and a Fleetbase user
+without a verified email go back to `/sign-in` with a message. Both routes share the `sso` rate
+limit (20 a minute per IP).
+
 Tokens are `flbp_` + 40 random characters, stored as SHA-256, expiring, scoped and revocable.
 Send them as `Authorization: Bearer flbp_…`. Passwords are bcrypt hashes checked with
 `Hash::check`, the same as core-api's `Auth::checkPassword`, so cloud users import without
@@ -73,7 +127,7 @@ No auth. Responses are cached for 60 seconds.
 | --- | --- |
 | `GET /v1/catalog/extensions?q=&category=&pricing=&hosting=&featured=&console=&compatible=&private=&sort=&page=&limit=` | Paged public listings (`private=1` adds the private listings the caller may see, see [private extensions](private-extensions.md)) with publisher, category, latest release, install count, compat (`console`, `api`, and `extensions`: other extensions the release needs, package name => range), price, package names, `featured_at` / `is_featured`. `featured=1` keeps staff-featured listings; `sort` is `featured` (featured first, most recently featured on top), `popular` (default), `newest`, `updated`, `name` or `price`. `console=<version>` adds `compatibility: {console, compatible, newest_compatible}` to each item (does the latest release work, and the newest published release that does); with `compatible=1` only listings that have such a release |
 | `GET /v1/catalog/extensions/{slug}` | Full listing, screenshots, publisher, versions summary, and `requires_extensions: [{package, range, name, slug}]` from the latest release's `compat.extensions` (`name` and `slug` when the catalog lists that package, else null) |
-| `GET /v1/catalog/extensions/{slug}/releases?channel=` | Published (and yanked) releases: versions, channels, dates, sizes, notes, compat |
+| `GET /v1/catalog/extensions/{slug}/releases?channel=` | Published (and yanked) releases: versions, channels, dates, sizes, notes, compat, and `reviewed` (a person at Fleetbase approved the release; false when the review policy published it on its own; true for releases imported from the old registry) |
 | `GET /v1/catalog/publishers/{slug}` | Publisher profile and their published public extensions |
 | `GET /v1/catalog/categories` | Categories with published public extension counts |
 
@@ -108,7 +162,7 @@ releases answer 404.
 | `POST`/`DELETE /v1/publisher/extensions/{slug}/icon` | Multipart `icon` (PNG, JPG or WebP, up to 1 MB) replaces the icon; DELETE removes it |
 | `POST /v1/publisher/extensions/{slug}/screenshots` | Multipart `screenshot` (PNG, JPG or WebP, up to 5 MB), optional `caption`; at most 8 |
 | `PATCH /v1/publisher/extensions/{slug}/screenshots` | `order`: every screenshot id once, cover first. `DELETE …/screenshots/{id}` removes one |
-| `PUT /v1/publisher/extensions/{slug}/price` | `model` (`free`, `one_time`), `amount` (US cents), optional `currency` (`USD` only, the default), `sale_amount` (below `amount`) and `on_sale`. Paid prices need the organization's Stripe account (see [Commerce](commerce.md)). Saving mirrors the price to Stripe first (a refused price is not saved, 502); a price change sends the next release to review |
+| `PUT /v1/publisher/extensions/{slug}/price` | `model` (`free`, `one_time`, `subscription`). One-time: `amount` (US cents), optional `sale_amount` (below `amount`) and `on_sale`. Subscription: `plans`, one or two of `{interval: month\|year, amount}`, and optional `trial_days` (0 to 30); no sale price, and 422 unless `REGISTRY_SUBSCRIPTIONS` is on. `currency` is optional (`USD` only, the default). Paid prices need the organization's Stripe account (see [Commerce](commerce.md)). Saving mirrors the price to Stripe first (a refused price is not saved, 502); a change of model, amount, currency or plans sends the next release to review; turning a sale on or off, changing the sale amount, or changing the trial length does not. The answer, like every `price` in the API, gives `model`, `amount`, `currency`, `on_sale`, `sale_amount`, `effective_amount`; a subscription adds `interval`, `plans` (monthly first) and `trial_days`, and its `amount` and `interval` are the first plan's |
 | `GET /v1/publisher/extensions/{slug}/releases` | Every release with its checks |
 | `GET /v1/publisher/extensions/{slug}/stats?from=&to=&group=` | The listing's analytics (see [Publisher analytics](analytics.md)); `stats.csv` with the same query is the series as CSV |
 | `POST /v1/publisher/extensions/{slug}/releases` | Multipart: `manifest` (extension.json), `engine` (npm tarball, gzipped) and/or `api` (Composer tar or tar.gz), optional `dist` (the `<name>/` folder from ember-core's `fleetbase-build-engine-release`, tarred), optional `channel` (`stable`, `beta`; default from the manifest), `notes`, `submit` (submit as soon as the checks pass). Returns the release (201) |
@@ -171,8 +225,8 @@ Personal token with the `review` scope, held by a member of an `is_staff` organi
 | `POST /v1/admin/releases/{id}/approve` | Optional `reason`, `items`; publishes unless `publish: false` |
 | `POST /v1/admin/releases/{id}/reject` | Required `reason` and `items: [{code, passed, note?}]` (at least one). From submitted, in_review or approved (request changes on an approval before it is published); otherwise 409 |
 | `POST /v1/admin/releases/{id}/publish` | An approved release |
-| `POST /v1/admin/extensions/{slug}/suspend` | Required `reason`. The listing leaves the catalog and the package endpoints; uploads and publishing stop |
-| `POST /v1/admin/extensions/{slug}/unsuspend` | Optional `reason`. Restores the status saved at suspension |
+| `POST /v1/admin/extensions/{slug}/suspend` | Required `reason`. The listing leaves the catalog and the package endpoints; uploads and publishing stop. Its subscriptions are set to cancel at period end |
+| `POST /v1/admin/extensions/{slug}/unsuspend` | Optional `reason`. Restores the status saved at suspension, and resumes the subscriptions the suspension set to cancel |
 | `PUT /v1/admin/extensions/{slug}/featured` | `{featured: bool}`. Features a published listing in the catalog (`featured_at`) or stops featuring it; recorded as `extension.featured` / `extension.unfeatured` |
 | `GET /v1/admin/releases/{id}/files/{engine,api,dist}` | Downloads an archive for review; recorded as `release.downloaded` |
 | `GET /v1/admin/review-items` | The review requirements R1 to R6 (`registry.review.items`); approve and reject accept only these codes |
@@ -185,6 +239,7 @@ Personal token with the `review` scope, held by a member of an `is_staff` organi
 | `PATCH /v1/admin/licences/{id}` | `max_activations`: seats, at least the seats in use |
 | `POST /v1/admin/facilitator-fees` | `rate_bps` (0 to 5000; 1000 = 10%), optional `effective_from` (now or later, never earlier) and `note`. Adds a row; rows are never edited |
 | `GET /v1/admin/finance`, `/finance/purchases`, `/finance/monthly.csv`, `POST /v1/admin/purchases/{id}/refund` | Staff finance and refunds; see [Commerce](commerce.md#staff-finance-and-refunds) |
+| `GET /v1/admin/subscriptions`, `POST /v1/admin/subscriptions/{id}/cancel` | Every subscription, and cancelling one at period end or at once; see [Commerce](commerce.md#staff-finance-and-refunds) |
 
 ### Admin console
 
@@ -200,9 +255,9 @@ the same transaction as the change, and fails if the event cannot be recorded. `
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /v1/admin/instances?q=&kind=&status=&organization=&stale=&unlinked=&page=&per_page=` | Every registered instance, most recently seen first and never-seen last, 25 a page (`per_page` up to 100). `q` matches the name, the host or an `inst_` id; `kind` is `cloud` or `self_hosted`; `status` is `active` or `revoked` (a removed instance reads as revoked); `organization` is a slug or `org_` id; `stale=1` keeps instances not seen for 30 days (`meta.stale_after_days`) or never; `unlinked=1` keeps instances that registered themselves and whose owner has not confirmed. Each has `id`, `name`, `host`, `kind`, `is_platform` (the Fleetbase Cloud instance), `console_version`, `api_version`, `status`, `linked`, `owner_status` (`confirmed`, `pending`: a link is out, `none`; never the address), `organization`, `installs_count` (installed now), `seats_count` (licence seats held), `last_seen_at`, `created_at` |
+| `GET /v1/admin/instances?q=&kind=&status=&organization=&stale=&unlinked=&placeholder=&page=&per_page=` | Every registered instance, most recently seen first and never-seen last, 25 a page (`per_page` up to 100). `q` matches the name, the host or an `inst_` id; `kind` is `cloud` or `self_hosted`; `status` is `active` or `revoked` (a removed instance reads as revoked); `organization` is a slug or `org_` id; `stale=1` keeps instances not seen for 30 days (`meta.stale_after_days`) or never; `unlinked=1` keeps instances that registered themselves and whose owner has not confirmed; `placeholder=1` keeps instances on a placeholder host (localhost, a loopback address, `.test`, `.local`, …: developers and CI runs; see [instances](instances.md#self-registration)), `placeholder=0` leaves them out. Each has `id`, `name`, `host`, `placeholder_host`, `kind`, `is_platform` (the Fleetbase Cloud instance), `console_version`, `api_version`, `status`, `linked`, `owner_status` (`confirmed`, `pending`: a link is out, `none`; never the address), `organization`, `installs_count` (installed now), `seats_count` (licence seats held), `last_seen_at`, `created_at` |
 | `GET /v1/admin/instances/{inst_id}` | One instance: the list fields plus `registered_by`, `last_seen_ip`, `installs` (the latest attempt per extension: installing, installed or failed, newest first, 100 at most; each with its extension, release version, status, the organization it is for and `error`), `activations` (seats held: licence id, kind, status and organization, extension, release version, `activated_at`) and `events` (the latest 20 about the instance: `kind`, `actor`, `created_at`; no payload, no address) |
-| `GET /v1/admin/organizations?q=&type=&staff=&verified=&publisher=&page=&per_page=` | Every organization, newest first, removed ones included (`removed_at`). `q` matches the name, the slug or an `org_` id; `type` is `personal` or `team`; `staff=1` keeps staff organizations; `verified` is `1` or `0`; `publisher=1` keeps organizations with a listing. Each has `id`, `slug`, `name`, `is_personal`, `is_staff`, `is_verified`, `verified_at`, `payout_status`, `has_stripe_account`, `members_count`, `instances_count`, `extensions_count`, `licences_count` (active licences held), `removed_at`, `created_at` |
+| `GET /v1/admin/organizations?q=&type=&staff=&verified=&publisher=&unclaimed=&page=&per_page=` | Every organization, newest first, removed ones included (`removed_at`). `q` matches the name, the slug or an `org_` id; `type` is `personal` or `team`; `staff=1` keeps staff organizations; `verified` is `1` or `0`; `publisher=1` keeps organizations with a listing; `unclaimed=1` keeps organizations an instance created when it registered itself and nobody has joined. Each has `id`, `slug`, `name`, `is_personal`, `is_staff`, `is_verified`, `self_registered` (created by a self-registering instance), `unclaimed` (and nobody joined yet), `verified_at`, `payout_status`, `has_stripe_account`, `members_count`, `instances_count`, `extensions_count`, `licences_count` (active licences held), `removed_at`, `created_at` |
 | `GET /v1/admin/organizations/{slug or org_id}` | One organization: the list fields plus `website`, `members` (`id`, `name`, `username`, `email`, account `status`, `role`, `joined_at`), `instances` (as in the instances list), `extensions` (its listings: `id`, `slug`, `name`, `status`, `visibility`, `latest_version`, `installs_count`) and `licences` (held: `id`, `extension`, `kind`, `status`, `seats_used`, `max_activations`, `expires_at`, `created_at`); each list 100 at most |
 | `GET /v1/admin/accounts?q=&status=&staff=&page=&per_page=` | Every account, newest first. `q` matches the name, the username, the GitHub login or an `acct_` id, never the email address; `status` is `active`, `pending_verification`, `suspended` or `removed`; `staff=1` keeps staff. Each has `id`, `name`, `username`, `email` (masked: `d•••@a•••.com`), `email_verified`, `status`, `is_staff`, `organizations_count`, `last_login_at`, `created_at` |
 | `POST /v1/admin/accounts/lookup` `{email}` | The `id` of the account with exactly this email address, or 404. A POST so the address stays out of URLs and logs |

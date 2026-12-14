@@ -8,7 +8,7 @@ import Icon from '../../components/Icon';
 import { StatusChip } from '../../components/Status';
 import { Reviewed, Verified } from '../../components/Trust';
 import { Note, SafeHtml, Segmented } from '../../components/Ui';
-import { bytes, initials, isPaid, money, plural, priceLabel, shortDate } from '../../lib/format';
+import { bytes, initials, isPaid, isSubscription, money, planLabel, plural, priceLabel, shortDate } from '../../lib/format';
 import { HOSTINGS } from '../../lib/statuses';
 
 /**
@@ -16,10 +16,13 @@ import { HOSTINGS } from '../../lib/statuses';
  * adapts to free or paid and cloud or self-hosted, with a compatibility check against any console
  * version (a partial reload of `compatibility`).
  */
-export default function ExtensionShow({ extension, releases, compatibility }) {
+export default function ExtensionShow({ extension, releases, compatibility, subscribed = [] }) {
     const { registry, auth, commerce } = usePage().props;
+    const seats = registry?.licence_seats ?? 5;
     const selfHosted = extension.hosting === 'self_hosted';
     const paid = isPaid(extension.price);
+    const subscription = isSubscription(extension.price);
+    const otherPlans = subscription ? (extension.price.plans ?? []).slice(1) : [];
     const [method, setMethod] = useState(selfHosted ? 'cli' : 'console');
     const [lightbox, setLightbox] = useState(null);
     const [check, setCheck] = useState(compatibility?.version ?? '');
@@ -80,7 +83,7 @@ export default function ExtensionShow({ extension, releases, compatibility }) {
                                 </Link>
                             )}
                             {extension.publisher?.is_verified && <Verified />}
-                            {latest && <Reviewed />}
+                            {latest?.reviewed && <Reviewed />}
                         </div>
                         <div className="row wrapflex small muted num" style={{ gap: 16 }}>
                             {latest && (
@@ -89,7 +92,7 @@ export default function ExtensionShow({ extension, releases, compatibility }) {
                                 </span>
                             )}
                             {latest && <span>Updated {shortDate(latest.published_at)}</span>}
-                            <span>{extension.installs_count} installs</span>
+                            <span>{plural(extension.installs_count ?? 0, 'install')}</span>
                             <span>{HOSTINGS[extension.hosting] ?? extension.hosting}</span>
                         </div>
                     </div>
@@ -157,7 +160,7 @@ export default function ExtensionShow({ extension, releases, compatibility }) {
                             {extension.tags?.length > 0 && (
                                 <div className="tagline">
                                     {extension.tags.map((tag) => (
-                                        <Link key={tag} href={`/?q=${encodeURIComponent(tag)}`} className="tag">
+                                        <Link key={tag} href={`/?tag=${encodeURIComponent(tag)}`} className="tag">
                                             {tag}
                                         </Link>
                                     ))}
@@ -263,17 +266,36 @@ export default function ExtensionShow({ extension, releases, compatibility }) {
                                 <div className="row between">
                                     <div className="col" style={{ gap: 2 }}>
                                         <span className="small muted">
-                                            {paid
-                                                ? extension.price.on_sale
-                                                    ? `One-time licence · was ${money(extension.price.amount, extension.price.currency)}`
-                                                    : 'One-time licence, per organization'
-                                                : 'Free'}
+                                            {subscription
+                                                ? `Subscription, up to ${plural(seats, 'instance')}`
+                                                : paid
+                                                  ? extension.price.on_sale
+                                                      ? `One-time licence · was ${money(extension.price.amount, extension.price.currency)}`
+                                                      : `One-time licence, up to ${plural(seats, 'instance')}`
+                                                  : 'Free'}
                                         </span>
                                         <span className="h2 num">{priceLabel(extension.price)}</span>
+                                        {subscription && (otherPlans.length > 0 || extension.price.trial_days > 0) && (
+                                            <span className="small muted" data-plans>
+                                                {[
+                                                    ...otherPlans.map((plan) => `or ${planLabel(plan, extension.price.currency)}`),
+                                                    extension.price.trial_days > 0 ? `${extension.price.trial_days}-day free trial` : null,
+                                                ]
+                                                    .filter(Boolean)
+                                                    .join(' · ')}
+                                            </span>
+                                        )}
                                     </div>
                                     {extension.price?.on_sale && <StatusChip tone="you">On sale</StatusChip>}
                                 </div>
-                                {paid && !owns && commerce?.enabled && <BuyPanel extension={extension} account={auth?.account} />}
+                                {paid && !owns && commerce?.enabled && (!subscription || commerce.subscriptions) && (
+                                    <BuyPanel extension={extension} account={auth?.account} subscribed={subscribed} />
+                                )}
+                                {subscription && !owns && !(commerce?.enabled && commerce.subscriptions) && (
+                                    <Note tone="info" data-subscribe-soon>
+                                        <span className="small">Subscribing is not open on this registry yet.</span>
+                                    </Note>
+                                )}
                                 <Segmented
                                     label="Install method"
                                     value={method}
@@ -297,32 +319,52 @@ export default function ExtensionShow({ extension, releases, compatibility }) {
                                             </Step>
                                             <Step n={2}>
                                                 Find <strong>{extension.name}</strong>
-                                                {paid ? ', choose Buy and pay with Stripe, then Install.' : ' and choose Install.'}
+                                                {subscription
+                                                    ? ', choose Subscribe and pay with Stripe, then Install.'
+                                                    : paid
+                                                      ? ', choose Buy and pay with Stripe, then Install.'
+                                                      : ' and choose Install.'}
                                             </Step>
                                             <Step n={3}>The console installs the extension and reloads when done.</Step>
-                                            {paid && <span className="xs muted">Or buy it on this page: the licence covers your organization’s instances either way.</span>}
+                                            {paid && !subscription && <span className="xs muted">Or buy it on this page: either way the licence covers up to {plural(seats, 'instance')} of your organization.</span>}
                                         </div>
                                     ))}
                                 {method === 'cli' && (
                                     <div className="col" style={{ gap: 10 }} data-install="cli">
                                         <span className="small ink2">On the server that runs your Fleetbase instance:</span>
-                                        {paid && <CopyCommand value={`flb login --token flbp_… --registry ${registry.url}`} label="login command" />}
                                         <CopyCommand value={`flb install ${extension.slug}`} label="install command" />
                                         {paid && (
                                             <span className="xs muted">
-                                                Paid: use a token with the <strong>install</strong> scope from an organization that bought it.{' '}
-                                                <Link href="/account/tokens">Create a token</Link>
+                                                Paid: the instance installs with its own registry token, so its organization needs {subscription ? 'a subscription' : 'a licence'} first.{' '}
+                                                {subscription ? 'Subscribe on this page.' : 'Buy it here or in the console.'}
                                             </span>
                                         )}
                                     </div>
                                 )}
                                 {method === 'packages' && (
                                     <div className="col" style={{ gap: 10 }} data-install="packages">
-                                        <span className="xs muted">For developers adding the extension to a Fleetbase build by hand.</span>
+                                        <span className="xs muted">For developers adding the extension to a Fleetbase 0.9 server by hand. The console and the CLI do the same for you.</span>
+                                        {extension.packages?.composer && (
+                                            <>
+                                                <span className="small ink2">
+                                                    Server, in the <code>api/extensions</code> Composer project (its manifest already lists this registry):
+                                                </span>
+                                                <CopyCommand
+                                                    value={`cd api/extensions && composer require ${extension.packages.composer}${latest ? `:^${latest.version}` : ''}`}
+                                                    label="Composer require command"
+                                                />
+                                                {paid && (
+                                                    <span className="xs muted">
+                                                        Paid: Composer needs the instance token, as <code>COMPOSER_AUTH='{`{"bearer": {"${registry.host}": "flbi_…"}}`}'</code>.
+                                                    </span>
+                                                )}
+                                            </>
+                                        )}
                                         {extension.packages?.npm && (
                                             <>
                                                 <span className="small ink2">
-                                                    Console, in <code>.npmrc</code>, then add <code className="mono">{extension.packages.npm}</code>:
+                                                    The console part is installed ready-built with the release. Only a custom console build needs the npm package: in <code>.npmrc</code>, then add{' '}
+                                                    <code className="mono">{extension.packages.npm}</code>:
                                                 </span>
                                                 <pre className="pre">
                                                     {[
@@ -332,16 +374,6 @@ export default function ExtensionShow({ extension, releases, compatibility }) {
                                                         .filter(Boolean)
                                                         .join('\n')}
                                                 </pre>
-                                            </>
-                                        )}
-                                        {extension.packages?.composer && (
-                                            <>
-                                                <span className="small ink2">Server, with Composer:</span>
-                                                <CopyCommand value={`composer config repositories.fleetbase composer ${registry.url}/composer`} label="Composer repository command" />
-                                                <CopyCommand
-                                                    value={`composer require ${extension.packages.composer}${latest ? `:^${latest.version}` : ''}`}
-                                                    label="Composer require command"
-                                                />
                                             </>
                                         )}
                                     </div>
@@ -392,12 +424,12 @@ export default function ExtensionShow({ extension, releases, compatibility }) {
                                     Check your Fleetbase version
                                 </label>
                                 <div className="row">
-                                    <input id="check-version" name="check" className="input mono" placeholder="0.7.69" value={check} onChange={(event) => setCheck(event.target.value)} />
+                                    <input id="check-version" name="check" className="input mono" placeholder="0.9.5" value={check} onChange={(event) => setCheck(event.target.value)} />
                                     <button type="submit" className="btn btn-sm">
                                         Check
                                     </button>
                                 </div>
-                                {compatibility && !compatibility.valid && <span className="err">Enter a version like 0.7.69.</span>}
+                                {compatibility && !compatibility.valid && <span className="err">Enter a version like 0.9.5.</span>}
                                 {compatibility?.valid && !compatibility.compatible && (
                                     <span className="err">
                                         <Icon name="x" size={14} strokeWidth={2.4} />
@@ -606,32 +638,39 @@ function Lightbox({ extension, screenshots, index: start, onClose }) {
 const BUYING_ROLES = ['owner', 'admin', 'billing'];
 
 /**
- * Buy on the website: pick one of your organizations (owners, admins, billing members) and go to
- * Stripe's hosted checkout. Stripe returns to the organization's billing page.
+ * Buy or subscribe on the website: pick one of your organizations (owners, admins, billing
+ * members), and for a subscription its plan, then go to Stripe's hosted checkout. Stripe returns
+ * to the organization's billing page.
  */
-export function BuyPanel({ extension, account }) {
+export function BuyPanel({ extension, account, subscribed = [] }) {
+    const price = extension.price;
+    const subscription = isSubscription(price);
+    const plans = subscription ? (price.plans?.length ? price.plans : [{ amount: price.amount, interval: price.interval }]) : [];
+    const trialDays = subscription ? (price.trial_days ?? 0) : 0;
     const organizations = (account?.organizations ?? []).filter((organization) => BUYING_ROLES.includes(organization.role) && organization.id !== extension.publisher?.id);
     const [organization, setOrganization] = useState(organizations.find((item) => !item.is_personal)?.slug ?? organizations[0]?.slug ?? '');
+    const [period, setPeriod] = useState(plans[0]?.interval ?? null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(null);
+    const plan = plans.find((item) => item.interval === period) ?? plans[0];
 
     if (!account) {
         return (
             <Link href={`/sign-in`} className="btn btn-primary w-full" data-buy="sign-in">
-                Sign in to buy
+                {subscription ? 'Sign in to subscribe' : 'Sign in to buy'}
             </Link>
         );
     }
 
     if (organizations.length === 0) {
-        return <span className="xs muted">To buy, ask an owner of your organization for the billing role.</span>;
+        return <span className="xs muted">To {subscription ? 'subscribe' : 'buy'}, ask an owner of your organization for the billing role.</span>;
     }
 
     async function buy() {
         setBusy(true);
         setError(null);
         try {
-            const checkout = await api.post('purchases/checkout', { extension: extension.slug, organization });
+            const checkout = await api.post('purchases/checkout', { extension: extension.slug, organization, ...(subscription ? { interval: plan.interval } : {}) });
             window.location.assign(checkout.url);
         } catch (e) {
             setError(e.message);
@@ -639,11 +678,31 @@ export function BuyPanel({ extension, account }) {
         }
     }
 
+    // The chosen organization already subscribes: its billing page manages it.
+    const current = organizations.find((item) => item.slug === organization);
+    const manages = subscription && subscribed.includes(organization);
+
+    const action = !subscription
+        ? `Buy for ${money(price.effective_amount ?? price.amount, price.currency)}`
+        : trialDays > 0
+          ? `Start ${trialDays}-day free trial`
+          : `Subscribe for ${planLabel(plan, price.currency)}`;
+
     return (
-        <div className="col" style={{ gap: 8 }} data-buy>
+        <div className="col" style={{ gap: 8 }} data-buy={subscription ? 'subscription' : 'one_time'}>
+            {plans.length > 1 && !manages && (
+                <Segmented
+                    label="Billing period"
+                    role="radio"
+                    value={plan.interval}
+                    onChange={setPeriod}
+                    className="w-full"
+                    options={plans.map((item) => ({ value: item.interval, label: `${PLAN_NAMES[item.interval] ?? item.interval} · ${planLabel(item, price.currency)}` }))}
+                />
+            )}
             {organizations.length > 1 && (
                 <label className="field">
-                    <span className="label">Buy for</span>
+                    <span className="label">{subscription ? 'Subscribe for' : 'Buy for'}</span>
                     <select className="select" value={organization} onChange={(e) => setOrganization(e.target.value)}>
                         {organizations.map((item) => (
                             <option key={item.id} value={item.slug}>
@@ -653,15 +712,32 @@ export function BuyPanel({ extension, account }) {
                     </select>
                 </label>
             )}
-            <button type="button" className="btn btn-primary w-full" onClick={buy} disabled={busy || !organization} aria-busy={busy || undefined}>
-                {busy ? 'Opening Stripe…' : `Buy for ${money(extension.price.effective_amount ?? extension.price.amount, extension.price.currency)}`}
-            </button>
+            {manages ? (
+                <>
+                    <span className="small" data-subscribed>
+                        <Icon name="check" size={14} /> {current?.name ?? 'Your organization'} subscribes to this extension.
+                    </span>
+                    <Link href={`/account/billing/${organization}`} className="btn w-full">
+                        Manage subscription
+                    </Link>
+                </>
+            ) : (
+                <button type="button" className="btn btn-primary w-full" onClick={buy} disabled={busy || !organization} aria-busy={busy || undefined}>
+                    {busy ? 'Opening Stripe…' : action}
+                </button>
+            )}
             {error && (
                 <span className="xs" role="alert" style={{ color: 'var(--fail)' }}>
                     {error}
                 </span>
             )}
-            <span className="xs muted">Tax is added at checkout where it applies. Paid securely with Stripe.</span>
+            <span className="xs muted" data-buy-terms hidden={manages}>
+                {subscription
+                    ? `${trialDays > 0 ? `Free for ${trialDays} days, then ${planLabel(plan, price.currency)}` : `Renews every ${plan.interval}`} until you cancel. Tax is added at checkout where it applies. Paid securely with Stripe.`
+                    : 'Tax is added at checkout where it applies. Paid securely with Stripe.'}
+            </span>
         </div>
     );
 }
+
+const PLAN_NAMES = { month: 'Monthly', year: 'Yearly' };

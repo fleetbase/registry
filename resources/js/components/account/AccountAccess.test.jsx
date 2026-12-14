@@ -41,13 +41,14 @@ const account = {
     username: 'pat',
     timezone: 'UTC',
     github_login: null,
+    fleetbase_connected: false,
     has_password: true,
     is_staff: false,
     organizations: [],
 };
 
-function setPage({ signedIn = null, github = false } = {}) {
-    page = { url: '/', props: { auth: { account: signedIn, providers: { github } }, flash: null, registry: { url: 'https://registry.example.test', host: 'registry.example.test' } } };
+function setPage({ signedIn = null, github = false, fleetbase = false } = {}) {
+    page = { url: '/', props: { auth: { account: signedIn, providers: { github, fleetbase } }, flash: null, registry: { url: 'https://registry.example.test', host: 'registry.example.test' } } };
 }
 
 beforeEach(() => {
@@ -164,6 +165,19 @@ describe('Sign in and create account', () => {
         expect(screen.getByRole('link', { name: /Continue with GitHub/ })).toHaveAttribute('href', '/auth/github');
     });
 
+    it('offers Fleetbase above GitHub on sign in and create account when each is set up', () => {
+        setPage({ fleetbase: true });
+        const { unmount } = render(<SignIn />);
+        expect(screen.getByRole('link', { name: /Continue with Fleetbase/ })).toHaveAttribute('href', '/auth/fleetbase');
+        expect(screen.queryByRole('link', { name: /Continue with GitHub/ })).toBeNull();
+        unmount();
+
+        setPage({ fleetbase: true, github: true });
+        render(<Register />);
+        const providers = screen.getAllByRole('link', { name: /Continue with/ });
+        expect(providers.map((link) => link.getAttribute('href'))).toEqual(['/auth/fleetbase', '/auth/github']);
+    });
+
     it('rates passwords by the registry rule', () => {
         expect(passwordStrength('').score).toBe(0);
         expect(passwordStrength('abcdefgh').score).toBe(1);
@@ -219,5 +233,52 @@ describe('Profile: GitHub', () => {
         expect(within(card).getByRole('alert')).toHaveTextContent('Set a password before disconnecting GitHub.');
         expect(within(card).getByRole('link', { name: 'Set a password' })).toBeInTheDocument();
         expect(router.reload).not.toHaveBeenCalled();
+    });
+});
+
+describe('Profile: Fleetbase', () => {
+    it('connects Fleetbase when it is not connected, and hides the card when Fleetbase is not set up', () => {
+        setPage({ signedIn: account, fleetbase: true });
+        const { unmount } = render(<Profile />);
+        const card = screen.getByRole('region', { name: 'Fleetbase' });
+        expect(within(card).getByText('Not connected')).toBeInTheDocument();
+        expect(within(card).getByRole('link', { name: /Connect Fleetbase/ })).toHaveAttribute('href', '/auth/fleetbase');
+        expect(screen.queryByRole('region', { name: 'GitHub' })).toBeNull();
+        unmount();
+
+        setPage({ signedIn: account, fleetbase: false });
+        render(<Profile />);
+        expect(screen.queryByRole('region', { name: 'Fleetbase' })).toBeNull();
+    });
+
+    it('disconnects after confirming', async () => {
+        const user = userEvent.setup();
+        api.delete.mockResolvedValue({});
+        setPage({ signedIn: { ...account, fleetbase_connected: true }, fleetbase: true });
+        render(<Profile />);
+
+        const card = screen.getByRole('region', { name: 'Fleetbase' });
+        expect(within(card).getByText('Connected')).toBeInTheDocument();
+        await user.click(within(card).getByRole('button', { name: 'Disconnect' }));
+        const dialog = screen.getByRole('dialog', { name: 'Disconnect Fleetbase?' });
+        expect(dialog).toHaveTextContent('You won’t be able to sign in with Fleetbase any more.');
+        await user.click(within(dialog).getByRole('button', { name: 'Disconnect' }));
+
+        expect(api.delete).toHaveBeenCalledWith('account/fleetbase');
+        expect(router.reload).toHaveBeenCalled();
+    });
+
+    it('says which providers an account without a password signs in with', () => {
+        setPage({ signedIn: { ...account, fleetbase_connected: true, has_password: false }, fleetbase: true });
+        const { unmount } = render(<Profile />);
+        expect(screen.getByText(/You sign in with Fleetbase, so this account has no password yet\./)).toBeInTheDocument();
+        unmount();
+
+        setPage({ signedIn: { ...account, fleetbase_connected: true, github_login: 'patdev', has_password: false } });
+        render(<Profile />);
+        expect(screen.getByText(/You sign in with Fleetbase or GitHub, so this account has no password yet\./)).toBeInTheDocument();
+        // Connected providers stay on the profile after the registry turns them off.
+        expect(screen.getByRole('region', { name: 'Fleetbase' })).toBeInTheDocument();
+        expect(screen.getByRole('region', { name: 'GitHub' })).toBeInTheDocument();
     });
 });

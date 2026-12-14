@@ -224,9 +224,12 @@ likely to change, with their values in `.env.example`:
 | `MAIL_MAILER` | `log` | Verification codes, review results and receipts go out by mail |
 | `SESSION_SECURE_COOKIE` | `false` | Set to `true` behind HTTPS |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | empty | Turns on "Continue with GitHub" on the website |
+| `FLEETBASE_OAUTH_ISSUER`, `FLEETBASE_OAUTH_CLIENT_ID`, `FLEETBASE_OAUTH_CLIENT_SECRET` | empty | Turns on "Continue with Fleetbase" on the website. The issuer is the base URL of the Fleetbase API whose users sign in; the id and secret are an OAuth app created there. See [Sign in with Fleetbase](docs/api.md#auth-and-account) |
 | `STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET` | empty | Turns on commerce. Commerce routes answer 503 until `STRIPE_SECRET` is set. See [Commerce](docs/commerce.md) |
 | `REGISTRY_FACILITATOR_FEE_BPS` | `1000` | The fee kept on each sale, in basis points (1000 is 10%) |
 | `REGISTRY_LICENCE_MAX_ACTIVATIONS` | `5` | Seats on a paid licence |
+| `REGISTRY_SUBSCRIPTIONS` | `false` | Lets publishers price listings as subscriptions (monthly, yearly or both) and buyers subscribe. See [Commerce](docs/commerce.md) |
+| `STRIPE_PORTAL_CONFIGURATION` | empty | The Stripe customer portal configuration subscribers manage their card in. Empty uses the account's default |
 | `REGISTRY_SECRETS_SCANNER` | `auto` | `auto` runs the built-in rules and gitleaks when its binary is installed; `builtin`; or `off` |
 | `REGISTRY_MAX_BUNDLE_BYTES`, `REGISTRY_MAX_DIST_BYTES` | 50 MB, 100 MB | Upload limits for an archive and for a prebuilt engine |
 | `REGISTRY_CATALOG_CACHE_SECONDS` | `60` | How long catalog responses are cached |
@@ -288,7 +291,7 @@ repository. See [Trusted publishing](docs/trusted-publishing.md).
 
 | Path | For | Auth | Reference |
 | --- | --- | --- | --- |
-| `/v1/auth/*`, `/v1/account/*`, `/v1/organizations/*` | Accounts, tokens, organizations and members | None to sign in; then a personal token or the website session | [API](docs/api.md#auth-and-account) |
+| `/v1/auth/*`, `/v1/account/*`, `/v1/organizations/*` | Accounts, tokens, organizations and members | None to sign in; then the website session, or a personal token with the scope the route names (`read` for organization reads, `*` for changes and money) | [API](docs/api.md#auth-and-account) |
 | `/v1/catalog/*` | Listings, releases, publishers, categories | None (a token reveals private listings) | [API](docs/api.md#public-catalog) |
 | `/v1/publisher/*` | Listings, media, prices, releases, access grants, stats | `publish` scope | [API](docs/api.md#publisher-api) |
 | `/v1/admin/*` | Review queue, suspensions, featuring, licences, fees, finance | `review` scope and a staff organization | [API](docs/api.md#admin-api) |
@@ -312,7 +315,8 @@ map. Paged lists return `{"data": […], "meta": {…}}`. Routes are rate limite
 | `registry:maintenance on\|off\|status [--message=]` | Pauses or resumes publishing and checkout. The catalog, packages and installs keep working |
 | `registry:seed [--seed-release] [--json]` | Seeds the categories; with `--seed-release`, a free and a paid published extension from the fixtures |
 | `registry:seed-website [--json]` | Sample accounts, a listing and a release in review, for local work and the smoke test |
-| `registry:stripe-sync [--dry-run]` | Reads the state of every connected Stripe account and mirrors paid prices that have no Stripe price yet |
+| `registry:stripe-sync [--dry-run]` | Reads the state of every connected Stripe account, mirrors paid prices that have no Stripe price yet, and re-reads live subscriptions |
+| `registry:subscriptions-sync [--dry-run]` | Re-reads every subscription Stripe may still bill and corrects its status and licence. Scheduled hourly |
 | `registry:import --from=… [--dry-run] [--verify]` | Imports the catalog, purchases and installs of the previous cloud registry. See [Importing](docs/importing.md) |
 
 ## Testing

@@ -168,6 +168,15 @@ return [
             'behavior' => env('REGISTRY_STRIPE_TAX_BEHAVIOR', 'exclusive'),
         ],
 
+        // Subscription pricing. Off, publishers can only choose free or one-time, and listings
+        // already priced as subscriptions cannot be bought.
+        'subscriptions' => [
+            'enabled' => (bool) env('REGISTRY_SUBSCRIPTIONS', false),
+            // Days a subscription's licence outlives the paid period, so access ends on its own
+            // soon after it if Stripe's webhooks stop arriving.
+            'grace_days' => (int) env('REGISTRY_SUBSCRIPTION_GRACE_DAYS', 3),
+        ],
+
         // Minutes a Checkout Session stays open (Stripe allows 30 to 1440).
         'checkout_expires_minutes' => (int) env('REGISTRY_CHECKOUT_EXPIRES_MINUTES', 60),
 

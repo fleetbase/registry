@@ -47,7 +47,7 @@ class BillingController extends Controller
 
         $licences = Licence::query()
             ->where('organization_uuid', $organization->uuid)
-            ->with(['extension', 'purchase', 'activeActivations' => fn ($q) => $q->with(['instance', 'release'])->orderBy('activated_at')])
+            ->with(['extension', 'purchase', 'subscription', 'activeActivations' => fn ($q) => $q->with(['instance', 'release'])->orderBy('activated_at')])
             ->withCount('activeActivations')
             ->orderByRaw('case when kind = ? then 0 else 1 end', [Licence::KIND_PAID])
             ->orderByDesc('created_at')

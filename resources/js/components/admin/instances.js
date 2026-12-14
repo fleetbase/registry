@@ -25,6 +25,17 @@ export function versionsLabel(instance) {
     return parts.length ? parts.join(' · ') : 'Not reported';
 }
 
+/**
+ * Whether someone owns the instance: `Linked` (registered with a code, or its owner confirmed),
+ * `Unlinked · owner pending` (a confirmation link is out) or `Unlinked · no owner`.
+ */
+export function ownerState(instance) {
+    if (instance?.linked !== false) {
+        return { tone: 'ok', icon: 'check', label: 'Linked' };
+    }
+    return instance.owner_status === 'pending' ? { tone: 'wait', icon: 'clock', label: 'Unlinked · owner pending' } : { tone: 'you', icon: 'warning', label: 'Unlinked · no owner' };
+}
+
 const ACTIONS = {
     keep: { tone: 'ok', icon: 'check', label: 'Works as installed' },
     update: { tone: 'you', icon: 'alert', label: 'Needs an update' },

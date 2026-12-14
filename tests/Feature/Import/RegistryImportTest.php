@@ -136,6 +136,12 @@ it('maps the cloud tables onto the service data model', function () {
     expect(Membership::where('account_uuid', $carol->uuid)->value('role'))->toBe(Membership::ROLE_PUBLISHER)
         ->and(Account::where('name', 'Bob NoEmail')->exists())->toBeFalse();
 
+    // A cloud user's account is connected to that Fleetbase user (Sign in with Fleetbase); one
+    // merged into a developer account is not, and neither is a developer account.
+    expect($carol->fleetbase_sub)->toBe('user_carol')
+        ->and($alice->fleetbase_sub)->toBeNull()
+        ->and($devon->fleetbase_sub)->toBeNull();
+
     // Extensions, prices and package names.
     $fleet = Extension::where('source_uuid', 'e0000000-0000-4000-8000-000000000001')->sole();
     expect($fleet->slug)->toBe('fleet-insights')
@@ -230,6 +236,30 @@ it('maps the cloud tables onto the service data model', function () {
 
     // The catalog counts installs from the imported rows.
     $this->getJson('/v1/catalog/extensions?q=Fleet')->assertOk()->assertJsonPath('data.0.installs_count', 2);
+});
+
+it('keeps what the old console recorded about subscriptions it charged once', function () {
+    // The fixture has no subscription rows: mark its paid listing and its first purchase as the old console did.
+    $dump = str_replace(
+        ["'Fleet Insights','Analytics for your fleet',0,1,4900,3900,0,0,'usd'", "'cs_test_1','pi_test_1',0,4900,NULL,NULL,NULL"],
+        ["'Fleet Insights','Analytics for your fleet',0,1,4900,3900,0,1,'usd'", "'cs_test_1','pi_test_1',1,4900,'monthly','flat_rate',NULL"],
+        file_get_contents(FIXTURE_DUMP),
+    );
+    $path = tempnam(sys_get_temp_dir(), 'import-dump-').'.sql';
+    file_put_contents($path, $dump);
+
+    $report = runImport(['--from' => $path]);
+    unlink($path);
+
+    expect(anomalyItems($report, 'subscription'))->toBe([
+        ['table' => 'registry_extensions', 'uuid' => 'e0000000-0000-4000-8000-000000000001', 'name' => 'Fleet Insights', 'price' => 4900, 'currency' => 'USD'],
+        ['table' => 'registry_extension_purchases', 'uuid' => '50000000-0000-4000-8000-000000000001', 'extension' => 'fleet-insights', 'buyer' => Organization::where('source_uuid', 'c0000000-0000-4000-8000-000000000002')->value('slug'), 'price' => 4900, 'billing_period' => 'monthly', 'model' => 'flat_rate'],
+    ]);
+
+    // Imported as before: a one-time price, and a licence that never expires.
+    $listing = Extension::where('slug', 'fleet-insights')->sole();
+    expect($listing->price->model)->toBe(Price::MODEL_ONE_TIME)
+        ->and(Licence::where('extension_uuid', $listing->uuid)->where('kind', Licence::KIND_PAID)->whereNotNull('expires_at')->count())->toBe(0);
 });
 
 it('lists every anomaly class the plan asks for', function () {
@@ -348,6 +378,23 @@ it('lets imported users log in with their cloud password', function () {
         ->assertOk()->assertJsonStructure(['token']);
     $this->postJson('/v1/auth/login', ['email' => 'carol@beta.test', 'password' => 'secret-password'])->assertOk();
     $this->postJson('/v1/auth/login', ['email' => 'carol@beta.test', 'password' => 'wrong'])->assertStatus(401);
+});
+
+it('keeps a Fleetbase connection the owner changed, and one another account holds', function () {
+    // Someone signed in with Fleetbase as Carol before the import and used another email.
+    $early = Account::factory()->create(['email' => 'carol@elsewhere.test', 'fleetbase_sub' => 'user_carol']);
+
+    $report = runImport();
+
+    $carol = Account::where('email', 'carol@beta.test')->sole();
+    expect($carol->fleetbase_sub)->toBeNull()
+        ->and($early->fresh()->fleetbase_sub)->toBe('user_carol')
+        ->and(anomalyItems($report, 'fleetbase_user_taken')[0])->toMatchArray(['fleetbase_sub' => 'user_carol', 'source' => 'users']);
+
+    // Connected by hand since, then imported again: the import leaves it.
+    $carol->forceFill(['fleetbase_sub' => 'user_carol_new'])->save();
+    runImport();
+    expect($carol->fresh()->fleetbase_sub)->toBe('user_carol_new');
 });
 
 it('never overwrites an account created in the service', function () {

@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import DOMPurify from 'dompurify';
+import RICH_TEXT from '../lib/rich-text.json';
 import Icon from './Icon';
 
 /** Empty, no-results and error states: what happened, and the one next step. */
@@ -84,9 +85,17 @@ export function Skeleton({ width = '100%', height = 12, radius = 8, className = 
     return <div className={`skel ${className}`} style={{ width, height, borderRadius: radius }} aria-hidden="true" />;
 }
 
+// The tags, attributes and link schemes publisher HTML may use. The registry stores listing
+// overviews already reduced to the same list (App\Support\RichText reads this file).
+const SANITIZE = {
+    ALLOWED_TAGS: RICH_TEXT.tags,
+    ALLOWED_ATTR: RICH_TEXT.attributes,
+    ALLOWED_URI_REGEXP: new RegExp(`^(?:(?:${RICH_TEXT.schemes.join('|')}):|[^a-z]|[a-z+.\\-]+(?:[^a-z+.\\-:]|$))`, 'i'),
+};
+
 /**
- * Publisher-written rich text (overview, release notes) as HTML after DOMPurify strips scripts,
- * handlers, iframes, images and styles. DOMPurify needs a DOM, so server rendering and the first
+ * Publisher-written rich text (overview, release notes) as HTML after DOMPurify keeps only the
+ * allow-list in `lib/rich-text.json`. DOMPurify needs a DOM, so server rendering and the first
  * client render show the text without markup; the sanitised HTML replaces it after mount.
  */
 export function SafeHtml({ html, className = '' }) {
@@ -97,7 +106,7 @@ export function SafeHtml({ html, className = '' }) {
     const isHtml = /<[a-z][\s\S]*>/i.test(text);
     let markup;
     if (isHtml && mounted && DOMPurify.isSupported) {
-        markup = DOMPurify.sanitize(text, { FORBID_TAGS: ['style', 'iframe', 'form', 'input', 'img'], FORBID_ATTR: ['style'] });
+        markup = DOMPurify.sanitize(text, SANITIZE);
     } else {
         const plain = isHtml ? text.replace(/<\/(p|li|h[1-6]|div)>/gi, '\n\n').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '') : text;
         const escaped = plain.replace(/&(?!(amp|lt|gt|quot|#39);)/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

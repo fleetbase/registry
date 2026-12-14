@@ -44,6 +44,8 @@ class AdminInstanceResource extends FleetbaseResource
             'id' => $instance->public_id,
             'name' => $instance->name,
             'host' => $instance->host,
+            // localhost, a `.test` name, a loopback address…: a developer's machine or a CI run, not an install
+            'placeholder_host' => $instance->hasPlaceholderHost(),
             'kind' => $instance->kind,
             // The Fleetbase Cloud instance, which serves every cloud company.
             'is_platform' => $instance->isPlatform(),

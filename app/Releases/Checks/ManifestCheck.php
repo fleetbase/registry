@@ -22,7 +22,7 @@ class ManifestCheck implements Check
         $manifest = $context->manifest;
         $errors = ExtensionManifest::validate($manifest);
 
-        foreach (['engine' => 'an engine tarball', 'api' => 'an api tarball'] as $key => $label) {
+        foreach (['engine' => 'An engine tarball', 'api' => 'An API tarball'] as $key => $label) {
             $declared = array_key_exists($key, $manifest);
             $uploaded = $context->file($key) !== null;
             if ($declared && ! $uploaded) {

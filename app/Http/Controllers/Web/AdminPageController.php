@@ -36,6 +36,7 @@ class AdminPageController extends WebController
             'organization' => 'text',
             'stale' => 'flag',
             'unlinked' => 'flag',
+            'placeholder' => ['1', '0'],
         ]);
 
         return Inertia::render('Admin/Instances', [
@@ -70,6 +71,7 @@ class AdminPageController extends WebController
             'staff' => 'flag',
             'verified' => ['1', '0'],
             'publisher' => 'flag',
+            'unclaimed' => 'flag',
         ]);
 
         return Inertia::render('Admin/Organizations', [

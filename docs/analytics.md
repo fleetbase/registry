@@ -27,7 +27,9 @@ What counts:
   is no counter column.
 - **Revenue** per currency, minor units, by the date of the sale, as staff Finance counts it:
   `gross`, `refunded`, `fee` (Fleetbase's fee after refunds) and `net` (the publisher's share after
-  refunds), so a refund changes the range its sale fell in. Refund events list on the date Stripe
+  refunds), so a refund changes the range its sale fell in. Purchases imported from the old
+  registry have no recorded fee (`meta.fees_unknown`): they count in `gross` with a `fee` and
+  `net` of 0. Refund events list on the date Stripe
   reported them.
 
 **Why no rollup table.** The report reads `installs` and `purchases` directly: two grouped

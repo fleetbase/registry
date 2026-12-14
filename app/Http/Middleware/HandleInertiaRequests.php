@@ -3,10 +3,12 @@
 namespace App\Http\Middleware;
 
 use App\Commerce\Stripe;
+use App\Http\Controllers\Auth\FleetbaseSignInController;
 use App\Http\Controllers\Auth\GithubSignInController;
 use App\Http\Resources\AccountResource;
 use App\Models\Account;
 use App\Models\FacilitatorFee;
+use App\Models\Price;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Inertia\Middleware;
@@ -41,14 +43,16 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'account' => $account ? (new AccountResource($account->loadMissing('organizations')))->resolve($request) : null,
                 // Sign-in methods besides email and password that this registry has set up.
-                'providers' => ['github' => GithubSignInController::configured()],
+                'providers' => ['github' => GithubSignInController::configured(), 'fleetbase' => FleetbaseSignInController::configured()],
             ],
             'registry' => [
                 'host' => parse_url((string) (config('registry.public_url') ?: $request->getSchemeAndHttpHost()), PHP_URL_HOST) ?: $request->getHost(),
                 'url' => rtrim((string) (config('registry.public_url') ?: $request->getSchemeAndHttpHost()), '/'),
+                // Instances a paid licence covers (the buy panel says so).
+                'licence_seats' => (int) config('registry.commerce.max_activations'),
             ],
             // Fleetbase's facilitator fee now (the Studio price editor shows the publisher's share).
-            'commerce' => fn () => ['fee_bps' => FacilitatorFee::rateAt(now()), 'enabled' => Stripe::configured()],
+            'commerce' => fn () => ['fee_bps' => FacilitatorFee::rateAt(now()), 'enabled' => Stripe::configured(), 'subscriptions' => Price::subscriptionsEnabled()],
             'console' => $this->consoleVersion($request),
             'flash' => fn () => $request->session()->get('flash'),
         ];

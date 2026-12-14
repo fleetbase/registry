@@ -38,7 +38,7 @@ class PurchaseController extends Controller
         // An instance that registered itself buys nothing until its owner confirms: the licence
         // would belong to an organization nobody can sign in to.
         if (! $instance->isLinked()) {
-            return response()->error('Confirm who owns this instance before buying extensions: open the link the registry emailed to its administrator, or send it again from the Extensions page.', 403, ['code' => 'instance_unlinked']);
+            return response()->error('Confirm who owns this instance before buying extensions: open the link the registry emailed to its administrator, or send it again from the console (Admin → Registry Config).', 403, ['code' => 'instance_unlinked']);
         }
 
         $extension = Extension::findByIdentifier($request->input('extension'));
@@ -61,6 +61,7 @@ class PurchaseController extends Controller
             $request->input('return_url'),
             $request->input('cancel_url') ?? $request->input('return_url'),
             ['instance' => $instance, 'email' => $request->input('email')],
+            ['interval' => $request->input('interval'), 'subscriptions' => in_array('subscriptions', (array) $request->input('supports', []), true)],
         );
 
         Event::record('checkout.started', $checkout, $instance, ['extension' => $extension->public_id, 'source' => Checkout::SOURCE_INSTANCE], $request->ip());
@@ -80,7 +81,7 @@ class PurchaseController extends Controller
         $checkout = Checkout::query()
             ->where('public_id', $handoff)
             ->where('organization_uuid', $instance->licensingOrganizationUuid())
-            ->with(['extension', 'organization', 'purchase.extension', 'purchase.licence'])
+            ->with(['extension', 'organization', 'purchase.extension', 'purchase.licence', 'subscription.licence'])
             ->first();
 
         if (! $checkout) {

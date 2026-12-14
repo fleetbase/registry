@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Instance;
 
+use App\Models\Price;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 /**
  * `{extension, return_url, cancel_url?, email?}` from a console. `return_url` is where Stripe
@@ -23,6 +25,11 @@ class StartCheckoutRequest extends FormRequest
             'return_url' => ['required', 'string', 'max:2000', 'url:http,https'],
             'cancel_url' => ['nullable', 'string', 'max:2000', 'url:http,https'],
             'email' => ['nullable', 'string', 'email', 'max:191'],
+            // A subscription: the plan (the listing's first when left out), and what the console
+            // can show. A subscription is refused unless `supports` has `subscriptions`.
+            'interval' => ['nullable', 'string', Rule::in(Price::INTERVALS)],
+            'supports' => ['nullable', 'array', 'max:16'],
+            'supports.*' => ['string', 'max:64'],
         ];
     }
 }

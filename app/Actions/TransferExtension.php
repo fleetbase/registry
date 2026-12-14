@@ -14,6 +14,7 @@ use App\Models\Licence;
 use App\Models\Membership;
 use App\Models\Organization;
 use App\Models\Purchase;
+use App\Models\Subscription;
 use App\Models\Token;
 use App\Releases\PackageNamespaces;
 use App\Support\CatalogCache;
@@ -34,7 +35,7 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
  *
  * What cannot be transferred:
  *   - a suspended listing, except by staff;
- *   - a listing with a paid price, a sale (purchase or paid licence) or a checkout in progress:
+ *   - a listing with a paid price, a sale (purchase, paid licence or subscription) or a checkout in progress:
  *     payouts, refunds and the finance report follow the listing's owner, so its sales would
  *     move with it;
  *   - a listing whose package names are reserved (`@fleetbase/*`, `fleetbase/*`), unless the
@@ -79,7 +80,8 @@ class TransferExtension
         if ($extension->price !== null && ! $extension->price->isFree()) {
             $reasons[] = "{$extension->name} is a paid listing; paid listings cannot be transferred yet.";
         } elseif (Purchase::withTrashed()->where('extension_uuid', $extension->uuid)->exists()
-            || Licence::withTrashed()->where('extension_uuid', $extension->uuid)->where('kind', Licence::KIND_PAID)->exists()) {
+            || Licence::withTrashed()->where('extension_uuid', $extension->uuid)->where('kind', Licence::KIND_PAID)->exists()
+            || Subscription::query()->where('extension_uuid', $extension->uuid)->exists()) {
             $reasons[] = "{$extension->name} has been sold; listings with sales cannot be transferred yet.";
         }
 

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Account\AccountController;
+use App\Http\Controllers\Account\FleetbaseController as AccountFleetbaseController;
 use App\Http\Controllers\Account\GithubController as AccountGithubController;
 use App\Http\Controllers\Account\InstanceCodeController;
 use App\Http\Controllers\Account\TokenController;
@@ -13,6 +14,7 @@ use App\Http\Controllers\Admin\InstanceController as AdminInstanceController;
 use App\Http\Controllers\Admin\LicenceController as AdminLicenceController;
 use App\Http\Controllers\Admin\OrganizationController as AdminOrganizationController;
 use App\Http\Controllers\Admin\ReviewController;
+use App\Http\Controllers\Admin\SubscriptionController as AdminSubscriptionController;
 use App\Http\Controllers\Admin\TokenController as AdminTokenController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordResetController;
@@ -25,11 +27,13 @@ use App\Http\Controllers\Instance\InstanceClaimController;
 use App\Http\Controllers\Instance\InstanceController;
 use App\Http\Controllers\Instance\PurchaseController;
 use App\Http\Controllers\Instance\ReleaseDistController;
+use App\Http\Controllers\Instance\SubscriptionController as InstanceSubscriptionController;
 use App\Http\Controllers\Organization\BillingController;
 use App\Http\Controllers\Organization\OrganizationController;
 use App\Http\Controllers\Organization\PayoutController;
 use App\Http\Controllers\Organization\StatsController as OrganizationStatsController;
 use App\Http\Controllers\Organization\StripeConnectController;
+use App\Http\Controllers\Organization\SubscriptionController as OrganizationSubscriptionController;
 use App\Http\Controllers\Packages\ComposerController;
 use App\Http\Controllers\Packages\NpmController;
 use App\Http\Controllers\Publisher\AccessController;
@@ -69,17 +73,22 @@ use Illuminate\Support\Facades\Route;
 | offered by an owner or admin of its organization and accepted by one of the receiving
 | organization (`transfers/{id}/accept`); staff offer or transfer any listing under `admin`.
 | A trusted publishing token (`flbt_`, from
-| `auth/oidc/github`) reaches only its extension's release routes (TokenGuard::TRUSTED_ROUTES). That includes a listing's
-| analytics (`extensions/{slug}/stats`); `organizations/{slug}/stats` sums every listing of
-| an organization for its owners, admins, publishers and billing members.
+| `auth/oidc/github`) reaches only its extension's release routes (TokenGuard::TRUSTED_ROUTES),
+| not its analytics. A listing's analytics are at `extensions/{slug}/stats`;
+| `organizations/{slug}/stats` sums every listing of an organization for its owners, admins,
+| publishers and billing members.
 | Admin routes: personal token (or website session) with the `review` scope, member of an
 | `is_staff` organization. Finance (`admin/finance`, refunds) sits behind the same middleware.
 | The admin console (`admin/instances`, `organizations`, `accounts`, `extensions`, `events`)
 | reads across every organization and needs the `admin` scope instead, with the same staff
 | membership. Its writes (suspend an account, revoke an instance or a token, verify an
 | organization) also need the website session: a personal token cannot make them.
-| Commerce: organization Stripe Connect, payouts and billing take a personal token or the
-| website session; checkout runs from an instance (flbi_) or the website; Stripe posts signed
+| Account and organization routes: any personal token reads its account and lists its tokens,
+| and creates tokens no wider than itself (its scopes, its organization, its expiry; revoking it
+| revokes them). Organization reads and stats need `read`; changes to the account or an
+| organization, members, Stripe Connect, payouts and billing need `*` (the website session has
+| it); website checkout needs `install`.
+| Commerce: checkout runs from an instance (flbi_) or the website; Stripe posts signed
 | webhooks to `webhooks/stripe` (no session, no CSRF, no token).
 |
 */
@@ -119,37 +128,45 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
         Route::delete('session', [SessionController::class, 'destroy'])->withoutMiddleware('throttle:auth')->middleware('throttle:api')->name('session.destroy');
     });
 
+    // Any personal token reads its account and its tokens, and creates tokens no wider than itself
+    // (TokenController). Everything else here names the scope it needs: `*` for changes to the
+    // account or an organization, and for money.
     Route::middleware(['auth:token,web', 'throttle:api'])->group(function () {
         Route::get('account', [AccountController::class, 'show'])->name('account');
-        Route::patch('account', [AccountController::class, 'update'])->name('account.update');
-        Route::post('account/password', [AccountController::class, 'password'])->name('account.password');
-        Route::delete('account/github', [AccountGithubController::class, 'destroy'])->name('account.github.destroy');
+        Route::patch('account', [AccountController::class, 'update'])->middleware('scope:*')->name('account.update');
+        Route::post('account/password', [AccountController::class, 'password'])->middleware('scope:*')->name('account.password');
+        Route::delete('account/github', [AccountGithubController::class, 'destroy'])->middleware('scope:*')->name('account.github.destroy');
+        Route::delete('account/fleetbase', [AccountFleetbaseController::class, 'destroy'])->middleware('scope:*')->name('account.fleetbase.destroy');
         Route::get('account/tokens', [TokenController::class, 'index'])->name('account.tokens.index');
         Route::post('account/tokens', [TokenController::class, 'store'])->name('account.tokens.store');
         Route::delete('account/tokens/{token}', [TokenController::class, 'destroy'])->name('account.tokens.destroy');
         Route::post('account/instance-codes', [InstanceCodeController::class, 'store'])->middleware('scope:instance:register')->name('account.instance-codes.store');
 
-        Route::get('organizations', [OrganizationController::class, 'index'])->name('organizations.index');
-        Route::post('organizations', [OrganizationController::class, 'store'])->name('organizations.store');
-        Route::get('organizations/{slug}', [OrganizationController::class, 'show'])->name('organizations.show');
-        Route::patch('organizations/{slug}', [OrganizationController::class, 'update'])->name('organizations.update');
-        Route::post('organizations/{slug}/members', [OrganizationController::class, 'addMember'])->name('organizations.members.store');
-        Route::patch('organizations/{slug}/members/{member}', [OrganizationController::class, 'updateMember'])->name('organizations.members.update');
-        Route::delete('organizations/{slug}/members/{member}', [OrganizationController::class, 'removeMember'])->name('organizations.members.destroy');
+        Route::get('organizations', [OrganizationController::class, 'index'])->middleware('scope:read')->name('organizations.index');
+        Route::post('organizations', [OrganizationController::class, 'store'])->middleware('scope:*')->name('organizations.store');
+        Route::get('organizations/{slug}', [OrganizationController::class, 'show'])->middleware('scope:read')->name('organizations.show');
+        Route::patch('organizations/{slug}', [OrganizationController::class, 'update'])->middleware('scope:*')->name('organizations.update');
+        Route::post('organizations/{slug}/members', [OrganizationController::class, 'addMember'])->middleware('scope:*')->name('organizations.members.store');
+        Route::patch('organizations/{slug}/members/{member}', [OrganizationController::class, 'updateMember'])->middleware('scope:*')->name('organizations.members.update');
+        Route::delete('organizations/{slug}/members/{member}', [OrganizationController::class, 'removeMember'])->middleware('scope:*')->name('organizations.members.destroy');
 
-        Route::get('organizations/{slug}/stripe', [StripeConnectController::class, 'show'])->name('organizations.stripe.show');
-        Route::post('organizations/{slug}/stripe/account', [StripeConnectController::class, 'store'])->name('organizations.stripe.account');
-        Route::post('organizations/{slug}/stripe/account-session', [StripeConnectController::class, 'session'])->name('organizations.stripe.session');
-        Route::get('organizations/{slug}/payouts', [PayoutController::class, 'summary'])->name('organizations.payouts');
-        Route::get('organizations/{slug}/payouts/transactions', [PayoutController::class, 'transactions'])->name('organizations.payouts.transactions');
-        Route::get('organizations/{slug}/payouts/transactions.csv', [PayoutController::class, 'export'])->name('organizations.payouts.export');
-        Route::get('organizations/{slug}/billing/purchases', [BillingController::class, 'purchases'])->name('organizations.billing.purchases');
-        Route::get('organizations/{slug}/billing/licences', [BillingController::class, 'licences'])->name('organizations.billing.licences');
-        Route::get('organizations/{slug}/stats', [OrganizationStatsController::class, 'show'])->name('organizations.stats');
-        Route::get('organizations/{slug}/stats.csv', [OrganizationStatsController::class, 'export'])->name('organizations.stats.export');
+        Route::get('organizations/{slug}/stripe', [StripeConnectController::class, 'show'])->middleware('scope:*')->name('organizations.stripe.show');
+        Route::post('organizations/{slug}/stripe/account', [StripeConnectController::class, 'store'])->middleware('scope:*')->name('organizations.stripe.account');
+        Route::post('organizations/{slug}/stripe/account-session', [StripeConnectController::class, 'session'])->middleware('scope:*')->name('organizations.stripe.session');
+        Route::get('organizations/{slug}/payouts', [PayoutController::class, 'summary'])->middleware('scope:*')->name('organizations.payouts');
+        Route::get('organizations/{slug}/payouts/transactions', [PayoutController::class, 'transactions'])->middleware('scope:*')->name('organizations.payouts.transactions');
+        Route::get('organizations/{slug}/payouts/transactions.csv', [PayoutController::class, 'export'])->middleware('scope:*')->name('organizations.payouts.export');
+        Route::get('organizations/{slug}/billing/purchases', [BillingController::class, 'purchases'])->middleware('scope:*')->name('organizations.billing.purchases');
+        Route::get('organizations/{slug}/billing/licences', [BillingController::class, 'licences'])->middleware('scope:*')->name('organizations.billing.licences');
+        Route::get('organizations/{slug}/billing/subscriptions', [OrganizationSubscriptionController::class, 'index'])->middleware('scope:*')->name('organizations.billing.subscriptions');
+        Route::post('organizations/{slug}/billing/subscriptions/{subscription}/cancel', [OrganizationSubscriptionController::class, 'cancel'])->middleware(['scope:*', 'maintenance'])->name('organizations.billing.subscriptions.cancel');
+        Route::post('organizations/{slug}/billing/subscriptions/{subscription}/resume', [OrganizationSubscriptionController::class, 'resume'])->middleware(['scope:*', 'maintenance'])->name('organizations.billing.subscriptions.resume');
+        Route::post('organizations/{slug}/billing/portal', [OrganizationSubscriptionController::class, 'portal'])->middleware('scope:*')->name('organizations.billing.portal');
+        Route::get('organizations/{slug}/stats', [OrganizationStatsController::class, 'show'])->middleware('scope:read')->name('organizations.stats');
+        Route::get('organizations/{slug}/stats.csv', [OrganizationStatsController::class, 'export'])->middleware('scope:read')->name('organizations.stats.export');
 
-        Route::post('purchases/checkout', [CheckoutController::class, 'checkout'])->middleware('maintenance')->name('purchases.checkout');
-        Route::get('purchases/{handoff}', [CheckoutController::class, 'show'])->name('purchases.show');
+        Route::post('purchases/checkout', [CheckoutController::class, 'checkout'])->middleware(['scope:install', 'maintenance'])->name('purchases.checkout');
+        Route::get('purchases/{handoff}', [CheckoutController::class, 'show'])->middleware('scope:install')->name('purchases.show');
     });
 
     // Frozen (503) while `registry:maintenance` is on, reads excepted.
@@ -221,6 +238,8 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
         Route::get('finance/purchases', [FinanceController::class, 'purchases'])->name('finance.purchases');
         Route::get('finance/monthly.csv', [FinanceController::class, 'export'])->name('finance.export');
         Route::post('purchases/{purchase}/refund', [FinanceController::class, 'refund'])->name('purchases.refund');
+        Route::get('subscriptions', [AdminSubscriptionController::class, 'index'])->name('subscriptions.index');
+        Route::post('subscriptions/{subscription}/cancel', [AdminSubscriptionController::class, 'cancel'])->name('subscriptions.cancel');
         Route::get('instances/{instance}/compatibility', [CompatibilityController::class, 'show'])->name('instances.compatibility');
     });
 
@@ -259,6 +278,8 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
         // `tenant`: the cloud instance acts for the company in X-Registry-Tenant.
         Route::middleware(['auth:instance', 'throttle:instances', 'tenant'])->group(function () {
             Route::get('me', [InstanceController::class, 'me'])->name('me');
+            // After an upgrade: the versions it runs now, without a new token
+            Route::patch('me', [InstanceController::class, 'update'])->name('me.update');
             Route::put('me/owner', [InstanceController::class, 'owner'])->name('me.owner');
             Route::get('me/updates', [InstanceController::class, 'updates'])->name('me.updates');
             Route::get('me/tenant-installs', [InstanceController::class, 'tenantInstalls'])->name('me.tenant-installs');
@@ -268,6 +289,10 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
             Route::delete('me/installs/{extension}', [InstallController::class, 'destroy'])->where('extension', '.+')->name('me.installs.destroy');
             Route::post('me/purchases/checkout', [PurchaseController::class, 'checkout'])->middleware('maintenance')->name('me.purchases.checkout');
             Route::get('me/purchases/{handoff}', [PurchaseController::class, 'show'])->name('me.purchases.show');
+            Route::get('me/subscriptions', [InstanceSubscriptionController::class, 'index'])->name('me.subscriptions');
+            Route::post('me/subscriptions/{subscription}/cancel', [InstanceSubscriptionController::class, 'cancel'])->middleware('maintenance')->name('me.subscriptions.cancel');
+            Route::post('me/subscriptions/{subscription}/resume', [InstanceSubscriptionController::class, 'resume'])->middleware('maintenance')->name('me.subscriptions.resume');
+            Route::post('me/billing/portal', [InstanceSubscriptionController::class, 'portal'])->name('me.billing.portal');
         });
     });
 
