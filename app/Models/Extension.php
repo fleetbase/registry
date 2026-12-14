@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Http\Filter\ExtensionFilter;
+use App\Support\RichText;
 use App\Traits\HasPublicId;
 use App\Traits\HasUuid;
 use Database\Factories\ExtensionFactory;
@@ -92,6 +93,16 @@ class Extension extends Model
     protected static function newFactory(): ExtensionFactory
     {
         return ExtensionFactory::new();
+    }
+
+    /**
+     * The overview is publisher HTML that clients render as it is (the console's extension page
+     * among them), so it is stored already reduced to the website's allow-list, whichever way it
+     * arrives: Studio, the API, `extension.json` on publish or the import.
+     */
+    public function setPromotionalTextAttribute(?string $value): void
+    {
+        $this->attributes['promotional_text'] = RichText::sanitize($value);
     }
 
     public function organization(): BelongsTo
