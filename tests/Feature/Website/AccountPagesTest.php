@@ -155,6 +155,27 @@ it('shares whether Sign in with GitHub is set up', function () {
     $this->get('/register')->assertInertia(fn (Assert $page) => $page->where('auth.providers.github', true));
 });
 
+it('shares whether Sign in with Fleetbase is set up', function () {
+    config(['services.fleetbase.issuer' => 'https://api.fleetbase.test', 'services.fleetbase.client_id' => 'fleetbase-client', 'services.fleetbase.client_secret' => null]);
+    $this->get('/register')->assertInertia(fn (Assert $page) => $page->where('auth.providers.fleetbase', false));
+
+    config(['services.fleetbase.client_secret' => 'fleetbase-secret']);
+    $this->get('/register')->assertInertia(fn (Assert $page) => $page->where('auth.providers.fleetbase', true));
+});
+
+it('gives the profile page whether Fleetbase is connected, not which Fleetbase user', function () {
+    $account = Account::factory()->create(['fleetbase_sub' => 'user_pat1234', 'password' => null]);
+    actingOnWebsite($account);
+
+    $this->get('/account/profile')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Account/Profile')
+            ->where('auth.account.fleetbase_connected', true)
+            ->where('auth.account.has_password', false)
+            ->missing('auth.account.fleetbase_sub'));
+});
+
 it('gives the profile page the GitHub connection and whether the account has a password', function () {
     $account = Account::factory()->create(['github_id' => '4242', 'github_login' => 'patdev', 'password' => null]);
     actingOnWebsite($account);

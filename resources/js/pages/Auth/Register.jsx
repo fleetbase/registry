@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Link, router } from '@inertiajs/react';
 import AuthShell from '../../components/account/AuthShell';
-import GithubButton from '../../components/account/GithubButton';
 import { PasswordMeter, passwordHelp, passwordStrength } from '../../components/account/password';
+import SignInProviders from '../../components/account/SignInProviders';
 import Icon from '../../components/Icon';
 import { Field, Note } from '../../components/Ui';
 import { api } from '../../lib/api';
@@ -107,14 +107,14 @@ export default function Register() {
                 {busy && <Icon name="spinner" spin />}
                 Create account
             </button>
-            <GithubButton />
+            <SignInProviders />
             <p className="small muted" style={{ textAlign: 'center' }}>
                 Already have an account? <Link href="/sign-in">Sign in</Link>
             </p>
             <p className="xs muted">
                 By creating an account you agree to the{' '}
                 <a href="https://fleetbase.io/terms" target="_blank" rel="noopener noreferrer">
-                    publisher terms
+                    terms
                 </a>
                 .
             </p>

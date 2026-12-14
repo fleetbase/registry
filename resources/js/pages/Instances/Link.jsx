@@ -36,7 +36,7 @@ export default function InstanceLink({ token, claim }) {
         return (
             <Shell title="This link can’t be used">
                 <Note tone="you" role="alert">
-                    It was already used, has expired, or was replaced by a newer one. Open the Extensions page of your Fleetbase console to send a new link.
+                    It was already used, has expired, or was replaced by a newer one. Send a new link from your Fleetbase console: Admin → Registry Config.
                 </Note>
                 <Link href="/sign-in" className="btn">
                     Sign in

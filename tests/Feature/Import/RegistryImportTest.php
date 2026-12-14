@@ -136,6 +136,12 @@ it('maps the cloud tables onto the service data model', function () {
     expect(Membership::where('account_uuid', $carol->uuid)->value('role'))->toBe(Membership::ROLE_PUBLISHER)
         ->and(Account::where('name', 'Bob NoEmail')->exists())->toBeFalse();
 
+    // A cloud user's account is connected to that Fleetbase user (Sign in with Fleetbase); one
+    // merged into a developer account is not, and neither is a developer account.
+    expect($carol->fleetbase_sub)->toBe('user_carol')
+        ->and($alice->fleetbase_sub)->toBeNull()
+        ->and($devon->fleetbase_sub)->toBeNull();
+
     // Extensions, prices and package names.
     $fleet = Extension::where('source_uuid', 'e0000000-0000-4000-8000-000000000001')->sole();
     expect($fleet->slug)->toBe('fleet-insights')
@@ -348,6 +354,23 @@ it('lets imported users log in with their cloud password', function () {
         ->assertOk()->assertJsonStructure(['token']);
     $this->postJson('/v1/auth/login', ['email' => 'carol@beta.test', 'password' => 'secret-password'])->assertOk();
     $this->postJson('/v1/auth/login', ['email' => 'carol@beta.test', 'password' => 'wrong'])->assertStatus(401);
+});
+
+it('keeps a Fleetbase connection the owner changed, and one another account holds', function () {
+    // Someone signed in with Fleetbase as Carol before the import and used another email.
+    $early = Account::factory()->create(['email' => 'carol@elsewhere.test', 'fleetbase_sub' => 'user_carol']);
+
+    $report = runImport();
+
+    $carol = Account::where('email', 'carol@beta.test')->sole();
+    expect($carol->fleetbase_sub)->toBeNull()
+        ->and($early->fresh()->fleetbase_sub)->toBe('user_carol')
+        ->and(anomalyItems($report, 'fleetbase_user_taken')[0])->toMatchArray(['fleetbase_sub' => 'user_carol', 'source' => 'users']);
+
+    // Connected by hand since, then imported again: the import leaves it.
+    $carol->forceFill(['fleetbase_sub' => 'user_carol_new'])->save();
+    runImport();
+    expect($carol->fresh()->fleetbase_sub)->toBe('user_carol_new');
 });
 
 it('never overwrites an account created in the service', function () {

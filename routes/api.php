@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Account\AccountController;
+use App\Http\Controllers\Account\FleetbaseController as AccountFleetbaseController;
 use App\Http\Controllers\Account\GithubController as AccountGithubController;
 use App\Http\Controllers\Account\InstanceCodeController;
 use App\Http\Controllers\Account\TokenController;
@@ -69,9 +70,10 @@ use Illuminate\Support\Facades\Route;
 | offered by an owner or admin of its organization and accepted by one of the receiving
 | organization (`transfers/{id}/accept`); staff offer or transfer any listing under `admin`.
 | A trusted publishing token (`flbt_`, from
-| `auth/oidc/github`) reaches only its extension's release routes (TokenGuard::TRUSTED_ROUTES). That includes a listing's
-| analytics (`extensions/{slug}/stats`); `organizations/{slug}/stats` sums every listing of
-| an organization for its owners, admins, publishers and billing members.
+| `auth/oidc/github`) reaches only its extension's release routes (TokenGuard::TRUSTED_ROUTES),
+| not its analytics. A listing's analytics are at `extensions/{slug}/stats`;
+| `organizations/{slug}/stats` sums every listing of an organization for its owners, admins,
+| publishers and billing members.
 | Admin routes: personal token (or website session) with the `review` scope, member of an
 | `is_staff` organization. Finance (`admin/finance`, refunds) sits behind the same middleware.
 | The admin console (`admin/instances`, `organizations`, `accounts`, `extensions`, `events`)
@@ -131,6 +133,7 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
         Route::patch('account', [AccountController::class, 'update'])->middleware('scope:*')->name('account.update');
         Route::post('account/password', [AccountController::class, 'password'])->middleware('scope:*')->name('account.password');
         Route::delete('account/github', [AccountGithubController::class, 'destroy'])->middleware('scope:*')->name('account.github.destroy');
+        Route::delete('account/fleetbase', [AccountFleetbaseController::class, 'destroy'])->middleware('scope:*')->name('account.fleetbase.destroy');
         Route::get('account/tokens', [TokenController::class, 'index'])->name('account.tokens.index');
         Route::post('account/tokens', [TokenController::class, 'store'])->name('account.tokens.store');
         Route::delete('account/tokens/{token}', [TokenController::class, 'destroy'])->name('account.tokens.destroy');
@@ -266,6 +269,8 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
         // `tenant`: the cloud instance acts for the company in X-Registry-Tenant.
         Route::middleware(['auth:instance', 'throttle:instances', 'tenant'])->group(function () {
             Route::get('me', [InstanceController::class, 'me'])->name('me');
+            // After an upgrade: the versions it runs now, without a new token
+            Route::patch('me', [InstanceController::class, 'update'])->name('me.update');
             Route::put('me/owner', [InstanceController::class, 'owner'])->name('me.owner');
             Route::get('me/updates', [InstanceController::class, 'updates'])->name('me.updates');
             Route::get('me/tenant-installs', [InstanceController::class, 'tenantInstalls'])->name('me.tenant-installs');

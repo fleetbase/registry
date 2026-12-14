@@ -106,6 +106,9 @@ it('keeps the account and organization routes to the scopes they need', function
 
     $this->patchJson('/v1/account', ['name' => 'Changed'])->assertStatus(403)
         ->assertJsonPath('errors.0', "This needs a token with every scope ('*'), or the website.");
+    $this->postJson('/v1/account/password', [])->assertStatus(403);
+    $this->deleteJson('/v1/account/github')->assertStatus(403);
+    $this->deleteJson('/v1/account/fleetbase')->assertStatus(403);
     $this->postJson('/v1/organizations', ['name' => 'New org'])->assertStatus(403);
     $this->patchJson("/v1/organizations/{$slug}", ['name' => 'Renamed'])->assertStatus(403);
     $this->postJson("/v1/organizations/{$slug}/members", ['email' => 'someone@example.test', 'role' => 'admin'])->assertStatus(403);

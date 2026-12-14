@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import SiteLayout from '../../layouts/SiteLayout';
 import AccountHeader from '../../components/account/AccountHeader';
+import { FleetbaseMark, useFleetbaseSignIn } from '../../components/account/FleetbaseButton';
 import { GithubMark, useGithubSignIn } from '../../components/account/GithubButton';
 import Dialog from '../../components/Dialog';
 import Icon from '../../components/Icon';
@@ -20,7 +21,7 @@ function timezones(current) {
     return [...new Set(['UTC', ...(current ? [current] : []), ...zones])].sort((a, b) => (a === 'UTC' ? -1 : b === 'UTC' ? 1 : a.localeCompare(b)));
 }
 
-/** Your name, username and time zone (PATCH /v1/account), your password, and GitHub. */
+/** Your name, username and time zone (PATCH /v1/account), your password, and the Fleetbase and GitHub connections. */
 export default function Profile() {
     return (
         <SiteLayout title="Profile and password">
@@ -38,6 +39,7 @@ export default function Profile() {
                             <PasswordForm />
                         </div>
                     </section>
+                    <FleetbaseCard />
                     <GithubCard />
                 </div>
             </div>
@@ -124,9 +126,10 @@ function forgotHref(account) {
 function PasswordForm() {
     const account = usePage().props.auth.account;
     if (account.has_password === false) {
+        const via = [account.fleetbase_connected && 'Fleetbase', account.github_login && 'GitHub'].filter(Boolean).join(' or ');
         return (
             <div className="stack" aria-label="Password" role="group">
-                <Note tone="info">You sign in with GitHub, so this account has no password yet. To set one, we’ll email you a code.</Note>
+                <Note tone="info">{via ? `You sign in with ${via}, so this account has no password yet.` : 'This account has no password yet.'} To set one, we’ll email you a code.</Note>
                 <Link href={forgotHref(account)} className="btn" style={{ alignSelf: 'flex-start' }} data-set-password>
                     Set a password
                 </Link>
@@ -190,6 +193,32 @@ function ChangePasswordForm() {
 }
 
 /**
+ * The Fleetbase connection: connected with Disconnect (DELETE /v1/account/fleetbase, which needs
+ * a password to fall back on), or Connect (the sign-in round trip, which links the Fleetbase
+ * user to this account). Hidden when the registry has no Fleetbase app and nothing is connected.
+ */
+function FleetbaseCard() {
+    const account = usePage().props.auth.account;
+    const configured = useFleetbaseSignIn();
+    const connected = Boolean(account.fleetbase_connected);
+
+    if (!connected && !configured) {
+        return null;
+    }
+    return (
+        <ConnectionCard
+            id="fleetbase"
+            name="Fleetbase"
+            connected={connected}
+            tile={<FleetbaseMark size={32} />}
+            mark={<FleetbaseMark />}
+            status="Connected"
+            lost="Fleetbase"
+        />
+    );
+}
+
+/**
  * The GitHub connection: connected as @login with Disconnect (DELETE /v1/account/github, which
  * needs a password to fall back on), or Connect (the OAuth round trip, which links GitHub to
  * this account). Hidden when the registry has no GitHub app and nothing is connected.
@@ -197,23 +226,55 @@ function ChangePasswordForm() {
 function GithubCard() {
     const account = usePage().props.auth.account;
     const configured = useGithubSignIn();
-    const toast = useToast();
-    const [confirming, setConfirming] = useState(false);
-    const [error, setError] = useState(null);
-    const [busy, setBusy] = useState(false);
     const login = account.github_login;
 
     if (!login && !configured) {
         return null;
     }
+    return (
+        <ConnectionCard
+            id="github"
+            name="GitHub"
+            connected={Boolean(login)}
+            tile={
+                <span className="ext-icon sm" style={{ background: 'var(--ink)', color: 'var(--surface)' }}>
+                    <GithubMark size={20} />
+                </span>
+            }
+            mark={<GithubMark />}
+            status={
+                <>
+                    Connected as{' '}
+                    <a href={`https://github.com/${encodeURIComponent(login)}`} target="_blank" rel="noopener noreferrer" className="mono">
+                        @{login}
+                    </a>
+                </>
+            }
+            lost={<span className="mono">@{login}</span>}
+        />
+    );
+}
+
+/**
+ * One sign-in provider on the profile. `id` names its routes (`/auth/{id}` connects, DELETE
+ * /v1/account/{id} disconnects) and data attributes; `tile` sits beside the status, `mark` in
+ * the Connect button; `status` is the line shown when connected and `lost` what the visitor can
+ * no longer sign in with after disconnecting.
+ */
+function ConnectionCard({ id, name, connected, tile, mark, status, lost }) {
+    const account = usePage().props.auth.account;
+    const toast = useToast();
+    const [confirming, setConfirming] = useState(false);
+    const [error, setError] = useState(null);
+    const [busy, setBusy] = useState(false);
 
     async function disconnect() {
         setBusy(true);
         setError(null);
         try {
-            await api.delete('account/github');
+            await api.delete(`account/${id}`);
             setConfirming(false);
-            toast('GitHub disconnected.');
+            toast(`${name} disconnected.`);
             router.reload();
         } catch (failure) {
             setConfirming(false);
@@ -224,43 +285,38 @@ function GithubCard() {
     }
 
     return (
-        <section className="card" aria-labelledby="h-github" data-github-card>
+        <section className="card" aria-labelledby={`h-${id}`} {...{ [`data-${id}-card`]: '' }}>
             <div className="card-head">
-                <h2 id="h-github" className="h3">
-                    GitHub
+                <h2 id={`h-${id}`} className="h3">
+                    {name}
                 </h2>
             </div>
             <div className="card-body stack">
                 <div className="row between wrapflex" style={{ gap: 16 }}>
                     <div className="row" style={{ gap: 12, minWidth: 0 }}>
-                        <span className="ext-icon sm" style={{ background: 'var(--ink)', color: 'var(--surface)' }} aria-hidden="true">
-                            <GithubMark size={20} />
+                        <span className="row" style={{ flexShrink: 0 }} aria-hidden="true">
+                            {tile}
                         </span>
-                        {login ? (
+                        {connected ? (
                             <div className="col" style={{ gap: 2, minWidth: 0 }}>
-                                <span>
-                                    Connected as{' '}
-                                    <a href={`https://github.com/${encodeURIComponent(login)}`} target="_blank" rel="noopener noreferrer" className="mono">
-                                        @{login}
-                                    </a>
-                                </span>
-                                <span className="small muted">You can sign in with GitHub instead of your password.</span>
+                                <span>{status}</span>
+                                <span className="small muted">You can sign in with {name} instead of your password.</span>
                             </div>
                         ) : (
                             <div className="col" style={{ gap: 2, minWidth: 0 }}>
                                 <span>Not connected</span>
-                                <span className="small muted">Connect GitHub to sign in with it instead of your password.</span>
+                                <span className="small muted">Connect {name} to sign in with it instead of your password.</span>
                             </div>
                         )}
                     </div>
-                    {login ? (
-                        <button type="button" className="btn btn-danger" onClick={() => setConfirming(true)} data-disconnect-github>
+                    {connected ? (
+                        <button type="button" className="btn btn-danger" onClick={() => setConfirming(true)} {...{ [`data-disconnect-${id}`]: '' }}>
                             Disconnect
                         </button>
                     ) : (
-                        <a href="/auth/github" className="btn" data-connect-github>
-                            <GithubMark />
-                            Connect GitHub
+                        <a href={`/auth/${id}`} className="btn" {...{ [`data-connect-${id}`]: '' }}>
+                            {mark}
+                            Connect {name}
                         </a>
                     )}
                 </div>
@@ -279,8 +335,8 @@ function GithubCard() {
 
             <Dialog
                 open={confirming}
-                title="Disconnect GitHub?"
-                labelledBy="disconnect-github-title"
+                title={`Disconnect ${name}?`}
+                labelledBy={`disconnect-${id}-title`}
                 onClose={() => setConfirming(false)}
                 footer={
                     <>
@@ -295,7 +351,7 @@ function GithubCard() {
                 }
             >
                 <p className="ink2">
-                    You won’t be able to sign in with <span className="mono">@{login}</span> any more. {account.has_password === false ? 'This account has no password yet, so set one first.' : 'Sign in with your email and password instead.'}
+                    You won’t be able to sign in with {lost} any more. {account.has_password === false ? 'This account has no password yet, so set one first.' : 'Sign in with your email and password instead.'}
                 </p>
             </Dialog>
         </section>

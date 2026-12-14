@@ -6,7 +6,7 @@ import { StatusChip } from '../../components/Status';
 import { Note } from '../../components/Ui';
 import { ActionDialog } from '../../components/admin/Actions';
 import { Fact, History, OrganizationLink, PersonLink } from '../../components/admin/Parts';
-import { compatAction, isStale, kindLabel } from '../../components/admin/instances';
+import { compatAction, isStale, kindLabel, ownerState } from '../../components/admin/instances';
 import { api } from '../../lib/api';
 import { dateTime, plural, shortDate, timeAgo } from '../../lib/format';
 import { installStatus, instanceStatus } from '../../lib/statuses';
@@ -19,6 +19,7 @@ import { installStatus, instanceStatus } from '../../lib/statuses';
  */
 export default function Instance({ instance }) {
     const status = instanceStatus(instance.status);
+    const owner = ownerState(instance);
     const organization = instance.organization;
     const installs = instance.installs ?? [];
     const activations = instance.activations ?? [];
@@ -41,6 +42,9 @@ export default function Instance({ instance }) {
                                     {status.label}
                                 </StatusChip>
                                 <span className="tag">{kindLabel(instance)}</span>
+                                <StatusChip tone={owner.tone} icon={owner.icon} data-owner={instance.owner_status ?? 'confirmed'}>
+                                    {owner.label}
+                                </StatusChip>
                             </div>
                             <span className="small muted mono">{instance.host ?? 'No host'}</span>
                         </div>
@@ -70,12 +74,22 @@ export default function Instance({ instance }) {
                                 : 'This instance registered itself and has no owner: nobody was asked, or the link expired or was declined. It installs free public extensions only, and its organization has no members.'}
                         </Note>
                     )}
+                    {instance.placeholder_host && (
+                        <Note tone="info" data-placeholder-host>
+                            Its host is a placeholder (localhost, a .test or .local name, or a loopback address): a developer's machine or a CI run, not an install anyone reaches.
+                        </Note>
+                    )}
                     {instance.is_platform && <Note tone="info">The Fleetbase Cloud instance serves every cloud company. Each install below is for the company named beside it.</Note>}
 
                     <section className="card card-pad" aria-label="Details">
                         <dl className="grid4" style={{ margin: 0, rowGap: 16 }}>
                             <Fact label="Organization" data-fact="organization">
                                 <OrganizationLink organization={organization} />
+                                {organization && (
+                                    <span className="xs muted mono" style={{ display: 'block' }} data-organization-slug>
+                                        {organization.slug}
+                                    </span>
+                                )}
                             </Fact>
                             <Fact label="Registered by" data-fact="registered_by">
                                 <PersonLink person={instance.registered_by} />

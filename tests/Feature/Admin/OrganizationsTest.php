@@ -32,7 +32,7 @@ it('lists every organization, newest first, with what hangs off each', function 
     ])
         ->and($rows['dana'])->toMatchArray(['is_personal' => true, 'is_verified' => false, 'has_stripe_account' => false, 'licences_count' => 1])
         ->and(array_keys($rows['acme']))->toBe([
-            'id', 'slug', 'name', 'is_personal', 'is_staff', 'is_verified', 'verified_at', 'payout_status', 'has_stripe_account',
+            'id', 'slug', 'name', 'is_personal', 'is_staff', 'is_verified', 'self_registered', 'unclaimed', 'verified_at', 'payout_status', 'has_stripe_account',
             'members_count', 'instances_count', 'extensions_count', 'licences_count', 'removed_at', 'created_at',
         ])
         // Never the Stripe account id, nor anyone's email address.

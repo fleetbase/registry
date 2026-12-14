@@ -50,6 +50,14 @@ class Instance extends Model implements AuthenticatableContract
 
     protected $casts = ['last_seen_at' => 'datetime', 'linked_at' => 'datetime', 'meta' => 'array'];
 
+    /** App names every install starts with (`APP_NAME`): an instance or organization named so is named after its host instead. */
+    public const GENERIC_NAMES = ['fleetbase', 'laravel'];
+
+    /** Host names that are nobody's address (see `placeholderHost()`); their subdomains too. */
+    public const PLACEHOLDER_DOMAINS = ['localhost', 'example.com', 'example.org', 'example.net'];
+
+    public const PLACEHOLDER_SUFFIXES = ['.local', '.localhost', '.test', '.example', '.invalid', '.internal', '.lan'];
+
     /** `ownerStatus()`: someone confirmed they own the instance (or it registered with a code). */
     public const OWNER_CONFIRMED = 'confirmed';
 
@@ -202,6 +210,94 @@ class Instance extends Model implements AuthenticatableContract
         $name = parse_url(str_contains($host, '://') ? $host : 'http://'.$host, PHP_URL_HOST);
 
         return is_string($name) && $name !== '' ? strtolower($name) : null;
+    }
+
+    /**
+     * Whether the instance's host is a developer's machine or a CI runner rather than an address
+     * anyone reaches: see `placeholderHost()`.
+     */
+    public function hasPlaceholderHost(): bool
+    {
+        return static::placeholderHost($this->hostname());
+    }
+
+    /**
+     * A host name that is nobody's public address: none, `localhost`, a loopback or other
+     * reserved IP address, a name without a dot (a container name), or a name under a placeholder
+     * domain or suffix (`.test`, `.local`, `.localhost`, `example.com`, …). A private network
+     * address (10.x, 192.168.x) is someone's install and is not a placeholder. The same rules as
+     * the registry bridge, which registers such an instance only on demand.
+     */
+    public static function placeholderHost(?string $hostname): bool
+    {
+        $host = strtolower(rtrim(trim((string) $hostname, " \t\n\r\0\x0B[]"), '.'));
+        if ($host === '') {
+            return true;
+        }
+
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            return filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_RES_RANGE) === false;
+        }
+
+        if (! str_contains($host, '.') || in_array($host, self::PLACEHOLDER_DOMAINS, true)) {
+            return true;
+        }
+
+        foreach ([...self::PLACEHOLDER_SUFFIXES, ...array_map(fn (string $domain) => '.'.$domain, self::PLACEHOLDER_DOMAINS)] as $suffix) {
+            if (str_ends_with($host, $suffix)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The name to show for a self-registered instance: the app name it sent, unless that is the
+     * name every install starts with (`Fleetbase`), which says nothing; then its host name.
+     */
+    public static function nameFor(?string $name, ?string $hostname): string
+    {
+        $name = trim((string) $name);
+
+        return $name === '' || static::isGenericName($name) ? ($hostname ?: 'Unnamed instance') : $name;
+    }
+
+    /**
+     * An instance that registered itself and has no owner yet, still called by the default app
+     * name: name it, and its organization while nobody has claimed it, after its host. Saves
+     * nothing; the caller saves the instance. Returns the organization's old name when it changed.
+     */
+    public function adoptHostName(?string $organizationName = null): ?string
+    {
+        $hostname = $this->hostname();
+        if ($hostname === null || $this->isPlatform() || $this->isLinked()) {
+            return null;
+        }
+
+        if (static::isGenericName($this->name)) {
+            $this->name = $hostname;
+        }
+
+        $organization = $this->organization;
+        $organizationName = trim((string) $organizationName);
+        $name = $organizationName !== '' ? $organizationName : (static::isGenericName($organization?->name) ? $this->name : null);
+        if ($organization === null || $name === null || $name === $organization->name || ! $organization->isUnclaimed()) {
+            return null;
+        }
+
+        $old = $organization->name;
+        $organization->update(['name' => $name]);
+
+        return $old;
+    }
+
+    /**
+     * Whether a name is the default app name of a Fleetbase install, which thousands share.
+     */
+    public static function isGenericName(?string $name): bool
+    {
+        return in_array(strtolower(trim((string) $name)), self::GENERIC_NAMES, true);
     }
 
     /**

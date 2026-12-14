@@ -149,6 +149,11 @@ export function OrganizationFlags({ organization }) {
                     Verified
                 </StatusChip>
             )}
+            {organization.self_registered && (
+                <StatusChip tone={organization.unclaimed ? 'you' : 'idle'} icon={organization.unclaimed ? 'warning' : 'monitor'} data-flag={organization.unclaimed ? 'unclaimed' : 'self-registered'} title="Created when an instance registered itself with the registry">
+                    {organization.unclaimed ? 'Unclaimed' : 'Self-registered'}
+                </StatusChip>
+            )}
             {organization.removed_at && (
                 <StatusChip tone="idle" icon="minus" data-flag="removed">
                     Removed
