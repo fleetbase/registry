@@ -12,6 +12,19 @@
 - **A command for the instances CI runs left behind.** `php artisan registry:placeholder-instances` lists self-registered, unclaimed instances on a placeholder host with nothing installed and not seen for `--days` (7). It changes nothing unless given `--remove`, which soft-deletes them and the organizations made for them.
 
 ---
+## Security
+
+- **A personal token can no longer create a wider token** ([GHSA-6pq5-3xcc-qr8v](https://github.com/fleetbase/registry/security/advisories/GHSA-6pq5-3xcc-qr8v), high).
+  - A token created with another token gets only scopes the creating token holds (`*` only from `*`). It is pinned to the same organization when that token is pinned, and never expires later.
+  - Revoking a token now revokes the tokens it created.
+  - The account and organization routes now check scopes:
+    - organization reads and stats need `read`;
+    - changes to the account or an organization, members, Stripe Connect, payouts and billing need `*`;
+    - website checkout needs `install`.
+  - Any personal token still reads its own account and lists its tokens. The website session holds `*`.
+- **Listing overviews are stored sanitised.** `promotional_text` is reduced to the website's allow-list when it is saved, and a migration cleans what is already stored, so every client gets safe HTML.
+
+---
 ## Fixed
 
 - **An expired grant no longer blocks a new one.** An organization whose access grant had expired could not be granted access again ("already has access"). Only unexpired grants count now.
@@ -33,12 +46,17 @@
 
 - registry-bridge `0.5.1` and later report versions; `0.5.0` and older keep working and never send them.
 - Fleetbase `v0.9.0` and later.
+- **Personal tokens:**
+  - A token without `read` can no longer list organizations.
+  - A token without `*` can no longer change the account or an organization, or reach payouts and billing.
+  - A CI token with only `publish` still publishes.
+  - Tokens created before this release have no recorded parent, so revoking the token that made them doesn't revoke them.
 - The text of three API errors changes: the hosting refusal on install and checkout, the 409 for a release transition, and the manifest checks. Their codes and statuses stay the same. A client that matches on the old text needs the new text.
 
 ---
 ## Deploying
 
-Nothing to run by hand: merging this release deploys it to qa and then to production. Its migrations (Fleetbase sign-in on accounts, subscription plans on prices, the subscriptions table) run when the app task starts.
+Nothing to run by hand: merging this release deploys it to qa and then to production. Its migrations (Fleetbase sign-in on accounts, subscription plans on prices, the subscriptions table, the parent token on tokens, and a one-time clean of stored promotional text) run when the app task starts.
 
 - **Sign in with Fleetbase:** create an OAuth app on each Fleetbase API (scopes `openid`, `profile`, `email`; redirect `https://<registry host>/auth/fleetbase/callback`) and set the three `FLEETBASE_OAUTH_*` settings before deploying.
 - **Before turning subscriptions on:** a scheduler for the hourly `registry:subscriptions-sync` (the service runs none today), the subscription events on the Stripe platform webhook endpoint (see [Commerce](docs/commerce.md)), and optionally `STRIPE_PORTAL_CONFIGURATION`.
