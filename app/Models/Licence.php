@@ -40,7 +40,7 @@ class Licence extends Model
 
     protected string $publicIdType = 'lic';
 
-    protected $fillable = ['extension_uuid', 'organization_uuid', 'purchase_uuid', 'kind', 'max_activations', 'instance_uuids', 'status', 'expires_at', 'meta'];
+    protected $fillable = ['extension_uuid', 'organization_uuid', 'purchase_uuid', 'subscription_uuid', 'kind', 'max_activations', 'instance_uuids', 'status', 'expires_at', 'meta'];
 
     protected $hidden = ['id'];
 
@@ -59,6 +59,12 @@ class Licence extends Model
     public function purchase(): BelongsTo
     {
         return $this->belongsTo(Purchase::class, 'purchase_uuid', 'uuid');
+    }
+
+    /** The subscription that keeps this licence alive: its expiry follows the paid period. */
+    public function subscription(): BelongsTo
+    {
+        return $this->belongsTo(Subscription::class, 'subscription_uuid', 'uuid');
     }
 
     public function activations(): HasMany

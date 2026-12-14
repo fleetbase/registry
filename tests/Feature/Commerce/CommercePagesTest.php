@@ -54,7 +54,28 @@ it('lists only organizations where the account sees money on Payouts, and every 
         ->component('Account/Billing')
         ->where('organization.slug', $organization->slug)
         ->where('purchases', null)
+        ->where('subscriptions', null)
         ->where('licences', []));
+});
+
+it('renders account billing with the organization\'s subscriptions and its subscribed licence', function () {
+    config(['registry.commerce.subscriptions.enabled' => true, 'registry.commerce.tax.enabled' => true]);
+    [$subscription, , $organization, $listing] = runningSubscription();
+    actingOnWebsite($organization->accounts()->first());
+
+    $this->get("/account/billing/{$organization->slug}")
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Account/Billing')
+            ->where('subscriptions.0.id', $subscription->public_id)
+            ->where('subscriptions.0.extension.slug', $listing->slug)
+            ->where('subscriptions.0.status', 'active')
+            ->where('subscriptions.0.amount', 1900)
+            ->where('subscriptions.0.interval', 'month')
+            ->where('subscriptions.0.cancel_at_period_end', false)
+            ->where('purchases.0.amount_total', 2052)
+            ->where('licences.0.subscription.id', $subscription->public_id)
+            ->where('licences.0.subscription.status', 'active'));
 });
 
 it('renders account billing with purchases, licences and the returning hand-off', function () {

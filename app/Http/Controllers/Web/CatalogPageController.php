@@ -4,9 +4,14 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Catalog\CatalogController;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Models\Account;
+use App\Models\Extension;
+use App\Models\Organization;
+use App\Models\Subscription;
 use App\Support\Compat;
 use App\Support\Semver;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -54,6 +59,8 @@ class CatalogPageController extends WebController
         return Inertia::render('Extension/Show', [
             'extension' => $extension,
             'releases' => $releases['releases'] ?? [],
+            // Slugs of the visitor's organizations that already subscribe, so the page offers Manage instead of Subscribe.
+            'subscribed' => fn () => $this->subscribed($request, $slug),
             'compatibility' => fn () => $this->compatibility($releases['releases'] ?? [], $request->query('check') ?: $this->consoleVersion($request)),
         ]);
     }
@@ -118,5 +125,23 @@ class CatalogPageController extends WebController
             : cookie()->forget(HandleInertiaRequests::CONSOLE_COOKIE);
 
         return back()->withCookie($cookie);
+    }
+
+    /**
+     * @return list<string>
+     */
+    protected function subscribed(Request $request, string $slug): array
+    {
+        $account = Auth::guard('web')->user();
+        if (! $account instanceof Account) {
+            return [];
+        }
+
+        return Organization::query()
+            ->whereIn('uuid', $account->organizations()->pluck('organizations.uuid'))
+            ->whereIn('uuid', Subscription::query()->live()->whereIn('extension_uuid', Extension::query()->where('slug', $slug)->select('uuid'))->select('organization_uuid'))
+            ->orderBy('slug')
+            ->pluck('slug')
+            ->all();
     }
 }

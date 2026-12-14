@@ -14,7 +14,7 @@ import { releaseChanges, preview } from '../../components/review/changes';
 import { canApprove, canRequestChanges } from '../../components/review/decision';
 import { updateLabel } from '../../components/review/queue';
 import { api } from '../../lib/api';
-import { bytes, dateTime, isPaid, priceLabel, timeAgo } from '../../lib/format';
+import { bytes, dateTime, priceLabel, priceTerms, timeAgo } from '../../lib/format';
 import { HOSTINGS } from '../../lib/statuses';
 
 const TABS = [
@@ -140,7 +140,7 @@ function ReviewBody({ release, reviewItems, suspension }) {
                                     </span>
                                 )}
                                 <span data-update>{updateLabel(release)}</span>
-                                <span>{isPaid(extension.price) ? `${priceLabel(extension.price)} one-time` : 'Free'}</span>
+                                <span>{priceTerms(extension.price)}</span>
                                 {release.channel && release.channel !== 'stable' && <span>{release.channel} channel</span>}
                                 {submittedAt ? <span title={dateTime(submittedAt)}>Submitted {timeAgo(submittedAt)}</span> : <span>Uploaded {timeAgo(release.created_at)}</span>}
                             </div>

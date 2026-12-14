@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Web;
 use App\Commerce\Stripe;
 use App\Http\Controllers\Admin\FinanceController;
 use App\Http\Controllers\Admin\ReviewController;
+use App\Http\Controllers\Admin\SubscriptionController;
 use App\Models\Account;
 use App\Models\Extension;
 use App\Models\Purchase;
@@ -110,11 +111,13 @@ class ReviewPageController extends WebController
         $filters = $range + $this->only($request, ['status', 'publisher']);
         $status = in_array($filters['status'] ?? null, [Purchase::STATUS_PAID, Purchase::STATUS_REFUNDED, Purchase::STATUS_DISPUTED], true) ? $filters['status'] : null;
         $filters = array_filter(['status' => $status] + $filters);
+        $subscriptions = in_array($request->query('subscriptions'), ['ending', 'ended', 'all'], true) ? $request->query('subscriptions') : 'live';
 
         return Inertia::render('Review/Finance', [
             'summary' => $this->api($request, '/v1/admin/finance', $range, FinanceController::class, 'summary'),
             'purchases' => $this->api($request, '/v1/admin/finance/purchases', $filters + $this->only($request, ['page']), FinanceController::class, 'purchases'),
-            'filters' => $filters,
+            'subscriptions' => $this->api($request, '/v1/admin/subscriptions', ['status' => $subscriptions, 'per_page' => 100], SubscriptionController::class, 'index'),
+            'filters' => $filters + ($subscriptions === 'live' ? [] : ['subscriptions' => $subscriptions]),
             'stripe' => ['configured' => Stripe::configured()],
             'counts' => $this->counts(),
         ]);

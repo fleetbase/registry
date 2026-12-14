@@ -15,6 +15,7 @@ use App\Http\Controllers\Admin\LicenceController as AdminLicenceController;
 use App\Http\Controllers\Admin\OrganizationController as AdminOrganizationController;
 use App\Http\Controllers\Admin\ReviewController;
 use App\Http\Controllers\Admin\TokenController as AdminTokenController;
+use App\Http\Controllers\Admin\SubscriptionController as AdminSubscriptionController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\SessionController;
@@ -26,11 +27,13 @@ use App\Http\Controllers\Instance\InstanceClaimController;
 use App\Http\Controllers\Instance\InstanceController;
 use App\Http\Controllers\Instance\PurchaseController;
 use App\Http\Controllers\Instance\ReleaseDistController;
+use App\Http\Controllers\Instance\SubscriptionController as InstanceSubscriptionController;
 use App\Http\Controllers\Organization\BillingController;
 use App\Http\Controllers\Organization\OrganizationController;
 use App\Http\Controllers\Organization\PayoutController;
 use App\Http\Controllers\Organization\StatsController as OrganizationStatsController;
 use App\Http\Controllers\Organization\StripeConnectController;
+use App\Http\Controllers\Organization\SubscriptionController as OrganizationSubscriptionController;
 use App\Http\Controllers\Packages\ComposerController;
 use App\Http\Controllers\Packages\NpmController;
 use App\Http\Controllers\Publisher\AccessController;
@@ -148,6 +151,10 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
         Route::get('organizations/{slug}/payouts/transactions.csv', [PayoutController::class, 'export'])->name('organizations.payouts.export');
         Route::get('organizations/{slug}/billing/purchases', [BillingController::class, 'purchases'])->name('organizations.billing.purchases');
         Route::get('organizations/{slug}/billing/licences', [BillingController::class, 'licences'])->name('organizations.billing.licences');
+        Route::get('organizations/{slug}/billing/subscriptions', [OrganizationSubscriptionController::class, 'index'])->name('organizations.billing.subscriptions');
+        Route::post('organizations/{slug}/billing/subscriptions/{subscription}/cancel', [OrganizationSubscriptionController::class, 'cancel'])->middleware('maintenance')->name('organizations.billing.subscriptions.cancel');
+        Route::post('organizations/{slug}/billing/subscriptions/{subscription}/resume', [OrganizationSubscriptionController::class, 'resume'])->middleware('maintenance')->name('organizations.billing.subscriptions.resume');
+        Route::post('organizations/{slug}/billing/portal', [OrganizationSubscriptionController::class, 'portal'])->name('organizations.billing.portal');
         Route::get('organizations/{slug}/stats', [OrganizationStatsController::class, 'show'])->name('organizations.stats');
         Route::get('organizations/{slug}/stats.csv', [OrganizationStatsController::class, 'export'])->name('organizations.stats.export');
 
@@ -224,6 +231,8 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
         Route::get('finance/purchases', [FinanceController::class, 'purchases'])->name('finance.purchases');
         Route::get('finance/monthly.csv', [FinanceController::class, 'export'])->name('finance.export');
         Route::post('purchases/{purchase}/refund', [FinanceController::class, 'refund'])->name('purchases.refund');
+        Route::get('subscriptions', [AdminSubscriptionController::class, 'index'])->name('subscriptions.index');
+        Route::post('subscriptions/{subscription}/cancel', [AdminSubscriptionController::class, 'cancel'])->name('subscriptions.cancel');
         Route::get('instances/{instance}/compatibility', [CompatibilityController::class, 'show'])->name('instances.compatibility');
     });
 
@@ -273,6 +282,10 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
             Route::delete('me/installs/{extension}', [InstallController::class, 'destroy'])->where('extension', '.+')->name('me.installs.destroy');
             Route::post('me/purchases/checkout', [PurchaseController::class, 'checkout'])->middleware('maintenance')->name('me.purchases.checkout');
             Route::get('me/purchases/{handoff}', [PurchaseController::class, 'show'])->name('me.purchases.show');
+            Route::get('me/subscriptions', [InstanceSubscriptionController::class, 'index'])->name('me.subscriptions');
+            Route::post('me/subscriptions/{subscription}/cancel', [InstanceSubscriptionController::class, 'cancel'])->middleware('maintenance')->name('me.subscriptions.cancel');
+            Route::post('me/subscriptions/{subscription}/resume', [InstanceSubscriptionController::class, 'resume'])->middleware('maintenance')->name('me.subscriptions.resume');
+            Route::post('me/billing/portal', [InstanceSubscriptionController::class, 'portal'])->name('me.billing.portal');
         });
     });
 

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Web;
 use App\Http\Controllers\Account\TokenController;
 use App\Http\Controllers\Organization\BillingController;
 use App\Http\Controllers\Organization\OrganizationController;
+use App\Http\Controllers\Organization\SubscriptionController;
 use App\Http\Controllers\Purchase\CheckoutController;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -86,9 +87,9 @@ class AccountPageController extends WebController
     }
 
     /**
-     * GET /account/billing[/{slug}][?handoff=] — what the organization bought, its licences with
-     * their instances, and receipts. Stripe returns website buyers here with the hand-off, which
-     * the page polls until the purchase lands.
+     * GET /account/billing[/{slug}][?handoff=] — what the organization bought, its subscriptions,
+     * its licences with their instances, and receipts. Stripe returns website buyers here with the
+     * hand-off, which the page polls until the purchase lands.
      */
     public function billing(Request $request, ?string $slug = null): Response
     {
@@ -103,8 +104,9 @@ class AccountPageController extends WebController
         return Inertia::render('Account/Billing', [
             'organizations' => $organizations,
             'organization' => $organization,
-            // Purchases and receipts are for owners, admins and billing members; licences for everyone.
+            // Purchases, subscriptions and receipts are for owners, admins and billing members; licences for everyone.
             'purchases' => $billing ? $this->api($request, "/v1/organizations/{$organization['slug']}/billing/purchases", [], BillingController::class, 'purchases', ['slug' => $organization['slug']]) : null,
+            'subscriptions' => $billing ? $this->api($request, "/v1/organizations/{$organization['slug']}/billing/subscriptions", [], SubscriptionController::class, 'index', ['slug' => $organization['slug']]) : null,
             'licences' => $organization ? $this->api($request, "/v1/organizations/{$organization['slug']}/billing/licences", [], BillingController::class, 'licences', ['slug' => $organization['slug']]) : [],
             'checkout' => $checkout,
         ]);

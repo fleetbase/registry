@@ -12,7 +12,8 @@ use Illuminate\Console\Command;
 /**
  * `php artisan registry:stripe-sync` reads every connected account's state from Stripe and mirrors
  * every paid price that has no Stripe price yet: run once after `registry:import`, whose rows
- * carry Connect account and product ids but none of the state Checkout needs.
+ * carry Connect account and product ids but none of the state Checkout needs. It also re-reads
+ * live subscriptions (`registry:subscriptions-sync`).
  */
 class SyncStripe extends Command
 {
@@ -62,6 +63,11 @@ class SyncStripe extends Command
                 $this->warn("price    {$price->extension->slug}  failed: {$e->getMessage()}");
             }
         });
+
+        // Subscriptions Stripe may still bill, as the hourly reconcile reads them.
+        if ($this->call('registry:subscriptions-sync', ['--dry-run' => (bool) $this->option('dry-run')]) !== self::SUCCESS) {
+            $failed++;
+        }
 
         return $failed === 0 ? self::SUCCESS : self::FAILURE;
     }
