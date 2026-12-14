@@ -197,7 +197,7 @@ describe('a subscription on the extension page', () => {
     it('shows both plans and the trial, and asks visitors to sign in to subscribe', () => {
         const { container } = render(<ExtensionShow extension={extension} releases={[]} compatibility={null} />);
 
-        expect(screen.getByText('Subscription, per organization')).toBeInTheDocument();
+        expect(screen.getByText('Subscription, up to 5 instances')).toBeInTheDocument();
         expect(screen.getByText('$19/mo')).toBeInTheDocument();
         expect(container.querySelector('[data-plans]')).toHaveTextContent('or $190/yr · 14-day free trial');
         expect(container.querySelector('[data-subscribe-soon]')).not.toBeInTheDocument();
