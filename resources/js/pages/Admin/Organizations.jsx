@@ -28,6 +28,7 @@ export default function Organizations({ organizations, filters = {} }) {
                         <FilterSelect label="Verified" name="verified" value={filters.verified} onChange={(verified) => visit({ verified })} options={[['1', 'Verified'], ['0', 'Not verified']]} />
                         <FilterFlag label="Publishers" name="publisher" checked={filters.publisher} onChange={(publisher) => visit({ publisher })} />
                         <FilterFlag label="Staff" name="staff" checked={filters.staff} onChange={(staff) => visit({ staff })} />
+                        <FilterFlag label="Unclaimed (instance registered itself)" name="unclaimed" checked={filters.unclaimed} onChange={(unclaimed) => visit({ unclaimed })} />
                         <button type="submit" className="btn">
                             Search
                         </button>

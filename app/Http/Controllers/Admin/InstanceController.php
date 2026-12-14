@@ -41,11 +41,12 @@ class InstanceController extends Controller
     public const EVENT_LIMIT = 20;
 
     /**
-     * GET /v1/admin/instances[?q=&kind=&status=&organization=&stale=&unlinked=&page=&per_page=] — most
+     * GET /v1/admin/instances[?q=&kind=&status=&organization=&stale=&unlinked=&placeholder=&page=&per_page=] — most
      * recently seen first, never-seen last. `q` matches the name, the host or an `inst_` id;
      * `organization` is a slug or `org_` id; `stale=1` keeps instances not seen for
      * STALE_AFTER_DAYS days; `unlinked=1` keeps instances that registered themselves and whose
-     * owner has not confirmed.
+     * owner has not confirmed; `placeholder=1` keeps instances on a placeholder host (localhost,
+     * `.test`, a loopback address: developers and CI runs), `placeholder=0` leaves them out.
      */
     public function index(Request $request): JsonResponse
     {
@@ -56,6 +57,7 @@ class InstanceController extends Controller
             'organization' => ['nullable', 'string', 'max:191'],
             'stale' => ['nullable', 'boolean'],
             'unlinked' => ['nullable', 'boolean'],
+            'placeholder' => ['nullable', 'boolean'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
@@ -67,6 +69,7 @@ class InstanceController extends Controller
             ])
             ->withExists(['claims as owner_pending' => fn (Builder $q) => $q->live()])
             ->when($request->boolean('unlinked'), fn (Builder $q) => $q->whereNull('linked_at'))
+            ->when($request->filled('placeholder'), fn (Builder $q) => $request->boolean('placeholder') ? $q->whereIn('id', $this->placeholderIds()) : $q->whereNotIn('id', $this->placeholderIds()))
             ->when($request->filled('q'), fn (Builder $q) => $this->search($q, (string) $request->input('q'), ['name', 'host']))
             ->when($request->input('kind'), fn (Builder $q, $kind) => $q->where('kind', $kind))
             ->when($request->input('status') === Instance::STATUS_ACTIVE, fn (Builder $q) => $q->where('status', Instance::STATUS_ACTIVE)->whereNull('deleted_at'))
@@ -80,6 +83,20 @@ class InstanceController extends Controller
             ->paginate($this->perPage($request, self::PER_PAGE));
 
         return $this->paged($page, AdminInstanceResource::collection($page->getCollection())->resolve($request), ['stale_after_days' => self::STALE_AFTER_DAYS]);
+    }
+
+    /**
+     * Ids of the instances on a placeholder host. The rule is in PHP (`Instance::placeholderHost`),
+     * and there are few enough instances to read every host.
+     *
+     * @return array<int, int>
+     */
+    protected function placeholderIds(): array
+    {
+        return Instance::withTrashed()->toBase()->select(['id', 'host'])->get()
+            ->filter(fn (object $row) => (new Instance(['host' => $row->host]))->hasPlaceholderHost())
+            ->pluck('id')
+            ->all();
     }
 
     /**

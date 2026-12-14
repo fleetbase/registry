@@ -259,6 +259,8 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
         // `tenant`: the cloud instance acts for the company in X-Registry-Tenant.
         Route::middleware(['auth:instance', 'throttle:instances', 'tenant'])->group(function () {
             Route::get('me', [InstanceController::class, 'me'])->name('me');
+            // After an upgrade: the versions it runs now, without a new token
+            Route::patch('me', [InstanceController::class, 'update'])->name('me.update');
             Route::put('me/owner', [InstanceController::class, 'owner'])->name('me.owner');
             Route::get('me/updates', [InstanceController::class, 'updates'])->name('me.updates');
             Route::get('me/tenant-installs', [InstanceController::class, 'tenantInstalls'])->name('me.tenant-installs');
