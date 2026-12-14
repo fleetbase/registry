@@ -1,7 +1,7 @@
 import { Link } from '@inertiajs/react';
 import ExtensionIcon from './ExtensionIcon';
 import { Verified, WorksWith } from './Trust';
-import { isPaid, priceLabel, shortDate } from '../lib/format';
+import { isPaid, plural, priceLabel, shortDate } from '../lib/format';
 
 /** A catalog card. The whole card is one link to the extension page. */
 export default function ExtensionCard({ extension, console: consoleVersion }) {
@@ -30,7 +30,7 @@ export default function ExtensionCard({ extension, console: consoleVersion }) {
                     {extension.latest_version ? `v${extension.latest_version}` : 'No release'}
                     {extension.category ? ` · ${extension.category.name}` : ''}
                 </span>
-                <span className="num">{extension.installs_count} installs</span>
+                <span className="num">{plural(extension.installs_count ?? 0, 'install')}</span>
             </div>
             <span className="sr-only">Updated {shortDate(extension.updated_at)}</span>
         </Link>

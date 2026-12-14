@@ -1,5 +1,7 @@
 <?php
 
+use App\Support\ReleaseVersion;
+
 return [
 
     /*
@@ -8,7 +10,9 @@ return [
     |--------------------------------------------------------------------------
     */
 
-    'version' => env('REGISTRY_VERSION', '2.0.0-dev'),
+    // The release this code is: `version` in composer.json. A release branch sets it and the release
+    // workflow refuses to tag unless it matches, so GET /v1 always reports what is deployed.
+    'version' => ReleaseVersion::read(dirname(__DIR__).'/composer.json'),
 
     // Absolute base URL written into package metadata (npm dist.tarball, Composer dist.url).
     // Empty means the request's own scheme and host.
@@ -77,6 +81,30 @@ return [
         'github_jwks_url' => env('REGISTRY_GITHUB_JWKS_URL', 'https://token.actions.githubusercontent.com/.well-known/jwks'),
         // Lifetime of the `flbt_` publish token an exchange returns, in minutes.
         'token_minutes' => (int) env('REGISTRY_TRUSTED_PUBLISHING_TOKEN_MINUTES', 15),
+    ],
+
+    'transfers' => [
+        // Days an offer to transfer a listing to another organization stays open.
+        'offer_days' => (int) env('REGISTRY_TRANSFER_OFFER_DAYS', 14),
+    ],
+
+    'instances' => [
+        // Instances register themselves without a code (`POST /v1/instances/register/auto`).
+        // False answers 403 there; registering with a code keeps working.
+        'auto_register' => (bool) env('REGISTRY_INSTANCE_AUTO_REGISTER', true),
+
+        // Self-registrations one IP address may make: per minute and per day.
+        'auto_register_per_minute' => (int) env('REGISTRY_INSTANCE_AUTO_REGISTER_PER_MINUTE', 5),
+        'auto_register_per_day' => (int) env('REGISTRY_INSTANCE_AUTO_REGISTER_PER_DAY', 30),
+
+        // Days the emailed link that confirms an instance's owner stays usable. The address is
+        // erased when the link expires.
+        'claim_days' => (int) env('REGISTRY_INSTANCE_CLAIM_DAYS', 7),
+
+        // Confirmation emails one address receives in 24 hours, whichever instances ask, and
+        // the number one instance may ask for in 24 hours.
+        'claim_emails_per_address' => (int) env('REGISTRY_INSTANCE_CLAIM_EMAILS_PER_ADDRESS', 3),
+        'claim_emails_per_instance' => (int) env('REGISTRY_INSTANCE_CLAIM_EMAILS_PER_INSTANCE', 5),
     ],
 
     'import' => [

@@ -116,6 +116,16 @@ it('refuses duplicate grants, grants to the owner, and unknown organizations', f
         ->assertUnprocessable()->assertJsonValidationErrors('expires_at', 'fields');
 });
 
+it('grants access again once the earlier grant has expired', function () {
+    actingAsAccount($this->owner, [Token::SCOPE_PUBLISH]);
+    $expired = accessGrant($this->extension, $this->client, ['expires_at' => now()->subDay()]);
+
+    $this->postJson('/v1/publisher/extensions/client-secret/access', ['organization' => $this->client->slug])->assertCreated();
+
+    expect(Licence::query()->active()->where('organization_uuid', $this->client->uuid)->where('kind', Licence::KIND_GRANT)->count())->toBe(1)
+        ->and($expired->fresh()->isActive())->toBeFalse();
+});
+
 it('lets only owners and admins manage access', function () {
     actingAsAccount(extensionOwner($this->extension, Membership::ROLE_ADMIN), [Token::SCOPE_PUBLISH]);
     $this->getJson('/v1/publisher/extensions/client-secret/access')->assertOk();

@@ -129,7 +129,8 @@ class LicenceGate
     protected function organizationsFor(Token|Instance $credential): array
     {
         if ($credential instanceof Instance) {
-            return [$credential->organization_uuid];
+            // An unlinked instance (registered itself, owner not confirmed) holds no paid or private access.
+            return $credential->isLinked() ? [$credential->organization_uuid] : [];
         }
 
         return ExtensionAccess::tokenOrganizations($credential);

@@ -366,14 +366,22 @@ class ReleasePipeline
         }
 
         $now = now();
-        $goesPublic = $extension->pendingVisibility() !== null && (bool) $release->metaValue('review_policy.required');
+        $reviewed = (bool) $release->metaValue('review_policy.required');
+        $goesPublic = $extension->pendingVisibility() !== null && $reviewed;
         $meta = $release->mergeMeta([
             'price' => ReviewPolicy::priceSnapshot($extension->price),
             'visibility' => $goesPublic ? Extension::VISIBILITY_PUBLIC : $extension->visibility,
         ])->meta;
 
-        $release = DB::transaction(function () use ($release, $staff, $extension, $now, $meta, $goesPublic) {
+        $release = DB::transaction(function () use ($release, $staff, $extension, $now, $meta, $goesPublic, $reviewed) {
             $release = $this->machine->apply($release, Review::ACTION_PUBLISH, $staff, Review::ACTOR_STAFF, attributes: ['published_at' => $now, 'meta' => $meta]);
+
+            // A reviewed release after a change of owner settles the transfer's review.
+            if ($reviewed && $extension->awaitsReviewAfterTransfer()) {
+                $extensionMeta = (array) $extension->meta;
+                unset($extensionMeta['review_after_transfer']);
+                $extension->forceFill(['meta' => $extensionMeta ?: null])->save();
+            }
 
             if ($goesPublic) {
                 $extensionMeta = (array) $extension->meta;

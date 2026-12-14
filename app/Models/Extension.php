@@ -34,6 +34,9 @@ class Extension extends Model
 
     public const HOSTINGS = [self::HOSTING_CLOUD, self::HOSTING_SELF_HOSTED, self::HOSTING_BOTH];
 
+    /** The kind of instance a hosting value names, as messages say it. */
+    public const HOSTING_INSTANCE_LABELS = [self::HOSTING_CLOUD => 'Fleetbase Cloud', self::HOSTING_SELF_HOSTED => 'self-hosted', self::HOSTING_BOTH => 'any'];
+
     public const STATUS_DRAFT = 'draft';
 
     public const STATUS_IN_REVIEW = 'in_review';
@@ -190,9 +193,38 @@ class Extension extends Model
         return $this->hasMany(TrustedPublisher::class, 'extension_uuid', 'uuid');
     }
 
+    public function transfers(): HasMany
+    {
+        return $this->hasMany(ExtensionTransfer::class, 'extension_uuid', 'uuid');
+    }
+
     /**
-     * Listings anyone may see: the catalog, search, publisher pages, category counts. Private
-     * listings join through `App\Services\ExtensionAccess::visible()` for callers with access.
+     * Package kinds (`npm`, `composer`) whose namespace did not come with the listing when it
+     * changed owner (`meta.guest_packages`): the names keep working, but they give the owner no
+     * right to new names under that namespace. See `App\Releases\PackageNamespaces`.
+     *
+     * @return list<string>
+     */
+    public function guestPackageKinds(): array
+    {
+        $kinds = $this->meta['guest_packages'] ?? [];
+
+        return is_array($kinds) ? array_values(array_intersect(ExtensionPackage::KINDS, $kinds)) : [];
+    }
+
+    /**
+     * Whether the listing changed owner and no human-reviewed release has been published since
+     * (`meta.review_after_transfer`): the next public release goes to review.
+     */
+    public function awaitsReviewAfterTransfer(): bool
+    {
+        return (bool) ($this->meta['review_after_transfer'] ?? false);
+    }
+
+    /**
+     * Listings for discovery: the catalog list, search, publisher pages, category counts.
+     * A private listing is reached by slug, or in a list that asks for it, through
+     * `App\Services\ExtensionAccess::visible()` for callers with access.
      */
     public function scopePubliclyVisible(Builder $query): Builder
     {

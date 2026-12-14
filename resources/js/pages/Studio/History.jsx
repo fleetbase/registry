@@ -5,6 +5,7 @@ import Route, { releaseStops } from '../../components/Route';
 import { ReleaseStatus } from '../../components/Status';
 import { EmptyState, Note, Segmented } from '../../components/Ui';
 import { ListingTabs, REQUIREMENTS, StudioHeader } from '../../components/studio/StudioChrome';
+import { ownershipEntries } from '../../components/studio/transfers';
 
 export const FILTERS = {
     all: null,
@@ -32,9 +33,10 @@ export function historyGroups(extension, releases, filter = 'all') {
     return groups.filter((group) => group.entries.length > 0);
 }
 
-export default function StudioHistory({ extension, releases = [], truncated = false }) {
+export default function StudioHistory({ extension, releases = [], truncated = false, transfers = [] }) {
     const [filter, setFilter] = useState('all');
     const groups = historyGroups(extension, releases, filter);
+    const ownership = filter === 'all' ? ownershipEntries(transfers) : [];
 
     return (
         <SiteLayout title={`History · ${extension.name}`} section="studio">
@@ -58,6 +60,17 @@ export default function StudioHistory({ extension, releases = [], truncated = fa
                         <Note tone="info">
                             <span className="small">Showing the 20 newest releases.</span>
                         </Note>
+                    )}
+
+                    {ownership.length > 0 && (
+                        <section className="card card-pad" aria-label="Ownership" data-history-ownership>
+                            <div className="sd-rel-group">
+                                <div className="col" style={{ gap: 8, alignItems: 'flex-start' }}>
+                                    <h2 className="h3">Ownership</h2>
+                                </div>
+                                <Timeline entries={ownership} />
+                            </div>
+                        </section>
                     )}
 
                     <section className="card card-pad" aria-label="Releases">

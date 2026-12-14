@@ -6,17 +6,22 @@ use App\Models\Account;
 use App\Models\Extension;
 use App\Models\Instance;
 use App\Models\Licence;
+use App\Models\Organization;
 use App\Models\Token;
+use App\Support\CloudPlatform;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 /**
  * Who may see a private extension.
  *
  * A caller (`Viewer`) is the organizations behind its credential and, for an instance token,
  * the instance:
- *   - instance token (`flbi_`): the instance's organization;
+ *   - instance token (`flbi_`): the instance's organization; for the cloud platform instance
+ *     acting for a company (`X-Registry-Tenant`), that company's organization instead, and
+ *     nobody when the company has none yet;
  *   - personal token (`flbp_`) with the `read` or `install` scope: the organization it is
  *     pinned to, else every organization of the account;
  *   - the website session (or an in-process call carrying its user): the account's
@@ -132,8 +137,21 @@ class ExtensionAccess
 
         if (str_starts_with($plain, Token::PREFIX_INSTANCE)) {
             $instance = Instance::findByToken($plain);
+            if (! $instance) {
+                return Viewer::anonymous();
+            }
 
-            return $instance ? new Viewer([$instance->organization_uuid], $instance) : Viewer::anonymous();
+            // Catalog and package routes do not run the `tenant` middleware, so the company the
+            // platform instance asks for is read here. Nothing is created for a company seen
+            // for the first time: it has no licences, so it sees no private listing.
+            $company = strtolower(trim((string) $request->header(CloudPlatform::TENANT_HEADER, '')));
+            if ($instance->isPlatform() && $company !== '' && $instance->tenant() === null) {
+                $tenant = Str::isUuid($company) ? Organization::query()->where('source_uuid', $company)->first() : null;
+
+                return new Viewer($tenant ? [$tenant->uuid] : [], $instance);
+            }
+
+            return Viewer::forInstance($instance);
         }
 
         if (str_starts_with($plain, Token::PREFIX_PERSONAL)) {

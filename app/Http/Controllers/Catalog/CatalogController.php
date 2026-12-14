@@ -28,11 +28,13 @@ use Illuminate\Support\Facades\Cache;
  * Public catalog. Every response is cached for 60 seconds, keyed on the full URL, and carries a
  * matching Cache-Control header.
  *
- * Private listings appear only for callers who may see them (`ExtensionAccess`): an instance
- * token, a personal token with the read or install scope, or the website session. Everyone else
- * gets 404 for them and never sees them in lists or counts. Responses for such callers are
- * cached under their own key and sent `Cache-Control: private`; every response varies on
- * Authorization.
+ * Private listings are not for discovery: the list, search, publisher pages and category counts
+ * hold public listings only, for every caller. A caller who may see a private listing
+ * (`ExtensionAccess`: an instance token, a personal token with the read or install scope, or
+ * the website session) reaches it by slug or id, and can ask the list for the private listings
+ * it may see with `private=1` (how an instance resolves what it has installed). Everyone else
+ * gets 404 for them. Responses that can hold a private listing are cached under the caller's
+ * own key and sent `Cache-Control: private`; every response varies on Authorization.
  */
 class CatalogController extends Controller
 {
@@ -47,15 +49,17 @@ class CatalogController extends Controller
      *
      * With `console=<version>` each item carries `compatibility`: whether its latest release
      * works with that console and the newest release that does; `compatible=1` keeps only
-     * listings with such a release.
+     * listings with such a release. `private=1` adds the private listings the caller may see.
      */
     public function extensions(Request $request): JsonResponse
     {
-        return $this->cached($request, function () use ($request) {
+        $withPrivate = $request->boolean('private');
+
+        return $this->cached($request, function () use ($request, $withPrivate) {
             $perPage = min(max((int) $request->input('limit', $request->input('per_page', 24)), 1), self::MAX_PER_PAGE);
 
             $filter = new ExtensionFilter($request);
-            $query = $filter->apply($this->listingQuery($request));
+            $query = $filter->apply($withPrivate ? $this->listingQuery($request) : $this->listingScopes(Extension::query()->published()->publiclyVisible()));
             $filter->applySort($request->input('sort'));
 
             $paginator = $query->paginate($perPage)->withQueryString();
@@ -71,7 +75,7 @@ class CatalogController extends Controller
             }
 
             return ExtensionSummaryResource::collection($paginator)->response($request)->getData(true);
-        });
+        }, $withPrivate);
     }
 
     /**
@@ -106,6 +110,7 @@ class CatalogController extends Controller
                 ->orderByDesc('published_at')
                 ->orderByDesc('id')
                 ->with('engineDist')
+                ->withStaffReview()
                 ->get();
 
             return [
@@ -129,12 +134,16 @@ class CatalogController extends Controller
         return $this->cached($request, function () use ($request, $slug) {
             $organization = Organization::query()
                 ->where(fn (Builder $q) => $q->where('slug', $slug)->orWhere('public_id', $slug))
-                ->with(['extensions' => fn ($q) => $this->listingScopes($this->access->visible($q->published(), $this->viewer($request)))->orderByDesc('published_at')])
-                ->withCount(['extensions' => fn ($q) => $this->access->visible($q->published(), $this->viewer($request))])
+                ->with(['extensions' => fn ($q) => $this->listingScopes($q->published()->publiclyVisible())->orderByDesc('published_at')])
+                ->withCount(['extensions' => fn ($q) => $q->published()->publiclyVisible()])
                 ->firstOrFail();
 
+            // An organization made for a self-registered instance carries a name anyone could
+            // have sent; it has no public page until someone owns it.
+            abort_if($organization->isUnclaimed(), 404);
+
             return (new PublisherResource($organization))->resolve($request);
-        });
+        }, false);
     }
 
     /**
@@ -144,13 +153,13 @@ class CatalogController extends Controller
     {
         return $this->cached($request, function () use ($request) {
             $categories = Category::query()
-                ->withCount(['extensions' => fn ($q) => $this->access->visible($q->published(), $this->viewer($request))])
+                ->withCount(['extensions' => fn ($q) => $q->published()->publiclyVisible()])
                 ->orderBy('sort')
                 ->orderBy('name')
                 ->get();
 
             return CategoryResource::collection($categories)->resolve($request);
-        });
+        }, false);
     }
 
     /**
@@ -170,17 +179,18 @@ class CatalogController extends Controller
     protected function listingScopes(Builder|Relation $query)
     {
         return $query
-            ->with(['organization', 'category', 'icon', 'price', 'packages', 'latestRelease.engineDist'])
+            ->with(['organization', 'category', 'icon', 'price', 'packages', 'latestRelease' => fn ($q) => $q->withStaffReview(), 'latestRelease.engineDist'])
             ->withCount(['installs' => fn ($q) => $q->active()]);
     }
 
     /**
      * Serve from cache for 60 seconds. The closure must return array data. Publishing
-     * flushes the cache (`CatalogCache::flush()`).
+     * flushes the cache (`CatalogCache::flush()`). A response that holds public listings only
+     * (`$mayHoldPrivate` false) is the same for every caller and is cached as such.
      */
-    protected function cached(Request $request, \Closure $build): JsonResponse
+    protected function cached(Request $request, \Closure $build, bool $mayHoldPrivate = true): JsonResponse
     {
-        $private = $this->access->privateExtensionUuids($this->viewer($request));
+        $private = $mayHoldPrivate ? $this->access->privateExtensionUuids($this->viewer($request)) : [];
         $data = Cache::remember(CatalogCache::key($request, $private), self::CACHE_SECONDS, $build);
 
         return response()->json($data)

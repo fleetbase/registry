@@ -111,7 +111,7 @@ pulumi preview && pulumi up
 
 Check: `pulumi stack output` shows the service; `curl -fsS https://registry.fleetbase.io/up` answers 200.
 
-**2. Deploy the service and freeze it.** Tag `v2.0.0` on `main` of `fleetbase/registry` (this repository has no tag workflow: `git tag v2.0.0 && git push origin v2.0.0`) and push it to
+**2. Deploy the service and freeze it.** The tag `v2.0.0` is on `main` of `fleetbase/registry` (merging a `release/v*` branch tags and publishes it). Push it to
 `deploy/production` (`git push origin v2.0.0:deploy/production`) (the workflow builds the image, runs migrations and deploys `app` and `queue`).
 Then, before anything else reaches it:
 

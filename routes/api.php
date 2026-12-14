@@ -5,10 +5,16 @@ use App\Http\Controllers\Account\FleetbaseController as AccountFleetbaseControll
 use App\Http\Controllers\Account\GithubController as AccountGithubController;
 use App\Http\Controllers\Account\InstanceCodeController;
 use App\Http\Controllers\Account\TokenController;
+use App\Http\Controllers\Admin\AccountController as AdminAccountController;
+use App\Http\Controllers\Admin\EventController as AdminEventController;
+use App\Http\Controllers\Admin\ExtensionController as AdminExtensionController;
 use App\Http\Controllers\Admin\FacilitatorFeeController;
 use App\Http\Controllers\Admin\FinanceController;
+use App\Http\Controllers\Admin\InstanceController as AdminInstanceController;
 use App\Http\Controllers\Admin\LicenceController as AdminLicenceController;
+use App\Http\Controllers\Admin\OrganizationController as AdminOrganizationController;
 use App\Http\Controllers\Admin\ReviewController;
+use App\Http\Controllers\Admin\TokenController as AdminTokenController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\SessionController;
@@ -16,6 +22,7 @@ use App\Http\Controllers\Auth\TrustedPublishingController;
 use App\Http\Controllers\Catalog\CatalogController;
 use App\Http\Controllers\Instance\CompatibilityController;
 use App\Http\Controllers\Instance\InstallController;
+use App\Http\Controllers\Instance\InstanceClaimController;
 use App\Http\Controllers\Instance\InstanceController;
 use App\Http\Controllers\Instance\PurchaseController;
 use App\Http\Controllers\Instance\ReleaseDistController;
@@ -31,6 +38,7 @@ use App\Http\Controllers\Publisher\ExtensionController as PublisherExtensionCont
 use App\Http\Controllers\Publisher\ListingMediaController;
 use App\Http\Controllers\Publisher\ReleaseController as PublisherReleaseController;
 use App\Http\Controllers\Publisher\StatsController as PublisherStatsController;
+use App\Http\Controllers\Publisher\TransferController;
 use App\Http\Controllers\Publisher\TrustedPublisherController;
 use App\Http\Controllers\Purchase\CheckoutController;
 use App\Http\Controllers\Webhook\StripeWebhookController;
@@ -47,21 +55,31 @@ use Illuminate\Support\Facades\Route;
 | Package routes (/npm, /composer) sit outside /v1 because npm and Composer
 | clients address them as registry roots.
 | Instance routes: Authorization: Bearer flbi_… (instance token), except
-| `instances/register`, which takes a registration code in the body, and
-| `instances/register/cloud`, signed with the cloud platform secret. The cloud instance acts
-| for one cloud company per request (`X-Registry-Tenant`).
+| `instances/register`, which takes a registration code in the body,
+| `instances/register/auto`, where an instance registers itself with no code and stays unlinked
+| (free public extensions only) until its owner confirms from an emailed link
+| (`instance-claims/{token}`), and `instances/register/cloud`, signed with the cloud platform
+| secret. The cloud instance acts for one cloud company per request (`X-Registry-Tenant`).
 | Publishing and checkout answer 503 while `registry:maintenance` is on (the cutover freeze).
 | A release's prebuilt dist downloads from `instances/me/releases/{release}/dist` behind the
 | licence check.
 | Staff read any instance's pre-upgrade compatibility at `admin/instances/{id}/compatibility`.
 | Publisher routes: personal token (or website session) with the `publish` scope and the
 | owner, admin or publisher role in the listing's organization (access grants, visibility and
-| trusted publishers: owner or admin). A trusted publishing token (`flbt_`, from
-| `auth/oidc/github`) reaches only its extension's release routes (TokenGuard::TRUSTED_ROUTES). That includes a listing's
-| analytics (`extensions/{slug}/stats`); `organizations/{slug}/stats` sums every listing of
-| an organization for its owners, admins, publishers and billing members.
+| trusted publishers: owner or admin). Transfers of a listing to another organization are
+| offered by an owner or admin of its organization and accepted by one of the receiving
+| organization (`transfers/{id}/accept`); staff offer or transfer any listing under `admin`.
+| A trusted publishing token (`flbt_`, from
+| `auth/oidc/github`) reaches only its extension's release routes (TokenGuard::TRUSTED_ROUTES),
+| not its analytics. A listing's analytics are at `extensions/{slug}/stats`;
+| `organizations/{slug}/stats` sums every listing of an organization for its owners, admins,
+| publishers and billing members.
 | Admin routes: personal token (or website session) with the `review` scope, member of an
 | `is_staff` organization. Finance (`admin/finance`, refunds) sits behind the same middleware.
+| The admin console (`admin/instances`, `organizations`, `accounts`, `extensions`, `events`)
+| reads across every organization and needs the `admin` scope instead, with the same staff
+| membership. Its writes (suspend an account, revoke an instance or a token, verify an
+| organization) also need the website session: a personal token cannot make them.
 | Commerce: organization Stripe Connect, payouts and billing take a personal token or the
 | website session; checkout runs from an instance (flbi_) or the website; Stripe posts signed
 | webhooks to `webhooks/stripe` (no session, no CSRF, no token).
@@ -165,6 +183,13 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
         Route::get('extensions/{slug}/trusted-publishers', [TrustedPublisherController::class, 'index'])->name('extensions.trusted-publishers.index');
         Route::post('extensions/{slug}/trusted-publishers', [TrustedPublisherController::class, 'store'])->name('extensions.trusted-publishers.store');
         Route::delete('extensions/{slug}/trusted-publishers/{id}', [TrustedPublisherController::class, 'destroy'])->name('extensions.trusted-publishers.destroy');
+        Route::get('extensions/{slug}/transfers', [TransferController::class, 'forExtension'])->name('extensions.transfers.index');
+        Route::post('extensions/{slug}/transfer', [TransferController::class, 'store'])->name('extensions.transfer.store');
+        Route::delete('extensions/{slug}/transfer', [TransferController::class, 'destroy'])->name('extensions.transfer.destroy');
+        Route::get('transfers', [TransferController::class, 'index'])->name('transfers.index');
+        Route::get('transfers/{transfer}', [TransferController::class, 'show'])->name('transfers.show');
+        Route::post('transfers/{transfer}/accept', [TransferController::class, 'accept'])->name('transfers.accept');
+        Route::post('transfers/{transfer}/decline', [TransferController::class, 'decline'])->name('transfers.decline');
         Route::post('releases/{release}/withdraw', [PublisherReleaseController::class, 'withdraw'])->name('releases.withdraw');
         Route::post('releases/{release}/yank', [PublisherReleaseController::class, 'yank'])->name('releases.yank');
         Route::patch('releases/{release}', [PublisherReleaseController::class, 'update'])->name('releases.update');
@@ -186,6 +211,9 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
         Route::post('extensions/{slug}/access', [AccessController::class, 'store'])->name('extensions.access.store');
         Route::patch('extensions/{slug}/access/{grant}', [AccessController::class, 'update'])->name('extensions.access.update');
         Route::delete('extensions/{slug}/access/{grant}', [AccessController::class, 'destroy'])->name('extensions.access.destroy');
+        Route::get('extensions/{slug}/transfers', [TransferController::class, 'forExtension'])->name('extensions.transfers.index');
+        Route::post('extensions/{slug}/transfer', [TransferController::class, 'store'])->middleware('maintenance')->name('extensions.transfer.store');
+        Route::delete('extensions/{slug}/transfer', [TransferController::class, 'destroy'])->name('extensions.transfer.destroy');
         Route::get('licences', [AdminLicenceController::class, 'index'])->name('licences.index');
         Route::post('licences/{licence}/revoke', [AdminLicenceController::class, 'revoke'])->name('licences.revoke');
         Route::post('licences/{licence}/reinstate', [AdminLicenceController::class, 'reinstate'])->name('licences.reinstate');
@@ -199,15 +227,44 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
         Route::get('instances/{instance}/compatibility', [CompatibilityController::class, 'show'])->name('instances.compatibility');
     });
 
+    // The admin console: data across every organization, so its own scope rather than `review`.
+    Route::prefix('admin')->name('admin.')->middleware(['auth:token,web', 'throttle:api', 'scope:admin', 'staff'])->group(function () {
+        Route::get('events', [AdminEventController::class, 'index'])->name('events.index');
+        Route::get('extensions', [AdminExtensionController::class, 'index'])->name('extensions.index');
+        Route::get('instances', [AdminInstanceController::class, 'index'])->name('instances.index');
+        Route::get('instances/{instance}', [AdminInstanceController::class, 'show'])->name('instances.show');
+        Route::get('accounts', [AdminAccountController::class, 'index'])->name('accounts.index');
+        Route::post('accounts/lookup', [AdminAccountController::class, 'lookup'])->name('accounts.lookup');
+        Route::get('accounts/{account}', [AdminAccountController::class, 'show'])->name('accounts.show');
+        Route::get('organizations', [AdminOrganizationController::class, 'index'])->name('organizations.index');
+        Route::get('organizations/{organization}', [AdminOrganizationController::class, 'show'])->name('organizations.show');
+
+        // Writes: only from the admin console's website session, each with its audit event.
+        Route::middleware('website')->group(function () {
+            Route::post('accounts/{account}/suspend', [AdminAccountController::class, 'suspend'])->name('accounts.suspend');
+            Route::post('accounts/{account}/unsuspend', [AdminAccountController::class, 'unsuspend'])->name('accounts.unsuspend');
+            Route::post('instances/{instance}/revoke', [AdminInstanceController::class, 'revoke'])->name('instances.revoke');
+            Route::post('instances/{instance}/reinstate', [AdminInstanceController::class, 'reinstate'])->name('instances.reinstate');
+            Route::post('organizations/{organization}/verify', [AdminOrganizationController::class, 'verify'])->name('organizations.verify');
+            Route::post('organizations/{organization}/unverify', [AdminOrganizationController::class, 'unverify'])->name('organizations.unverify');
+            Route::post('tokens/{token}/revoke', [AdminTokenController::class, 'revoke'])->name('tokens.revoke');
+        });
+    });
+
     // Instances authenticate with flbi_ tokens only: never a session or CSRF.
     Route::prefix('instances')->name('instances.')->withoutMiddleware('stateful')->group(function () {
         Route::post('register', [InstanceController::class, 'register'])->middleware('throttle:instance-register')->name('register');
+        // An instance registering itself: no code, no account. It is unlinked until its owner confirms.
+        Route::post('register/auto', [InstanceController::class, 'registerAuto'])->middleware('throttle:instance-auto-register')->name('register.auto');
         // The cloud console's API, signed with the platform secret instead of a registration code.
         Route::post('register/cloud', [InstanceController::class, 'registerCloud'])->middleware(['throttle:instance-register', 'platform'])->name('register.cloud');
 
         // `tenant`: the cloud instance acts for the company in X-Registry-Tenant.
         Route::middleware(['auth:instance', 'throttle:instances', 'tenant'])->group(function () {
             Route::get('me', [InstanceController::class, 'me'])->name('me');
+            // After an upgrade: the versions it runs now, without a new token
+            Route::patch('me', [InstanceController::class, 'update'])->name('me.update');
+            Route::put('me/owner', [InstanceController::class, 'owner'])->name('me.owner');
             Route::get('me/updates', [InstanceController::class, 'updates'])->name('me.updates');
             Route::get('me/tenant-installs', [InstanceController::class, 'tenantInstalls'])->name('me.tenant-installs');
             Route::get('me/releases/{release}/dist', [ReleaseDistController::class, 'show'])->name('me.releases.dist');
@@ -217,6 +274,15 @@ Route::prefix('v1')->name('v1.')->middleware('stateful')->group(function () {
             Route::post('me/purchases/checkout', [PurchaseController::class, 'checkout'])->middleware('maintenance')->name('me.purchases.checkout');
             Route::get('me/purchases/{handoff}', [PurchaseController::class, 'show'])->name('me.purchases.show');
         });
+    });
+
+    // The link emailed to the address a self-registered instance named as its owner. The link is
+    // the credential; confirming for an address that has an account also needs its website session.
+    Route::prefix('instance-claims')->name('instance-claims.')->middleware('throttle:instance-claim')->group(function () {
+        Route::get('{token}', [InstanceClaimController::class, 'show'])->name('show');
+        Route::post('{token}/account', [InstanceClaimController::class, 'account'])->name('account');
+        Route::post('{token}/confirm', [InstanceClaimController::class, 'confirm'])->middleware('auth:web')->name('confirm');
+        Route::post('{token}/decline', [InstanceClaimController::class, 'decline'])->name('decline');
     });
 
     // Signed by Stripe; never a session, CSRF or token.

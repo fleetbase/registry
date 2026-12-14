@@ -114,7 +114,7 @@ export default function Register() {
             <p className="xs muted">
                 By creating an account you agree to the{' '}
                 <a href="https://fleetbase.io/terms" target="_blank" rel="noopener noreferrer">
-                    publisher terms
+                    terms
                 </a>
                 .
             </p>

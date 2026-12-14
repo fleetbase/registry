@@ -39,7 +39,14 @@ class Token extends Model
     /** Staff review and moderation (`/v1/admin/*`); also needs a staff organization membership. */
     public const SCOPE_REVIEW = 'review';
 
-    public const SCOPES = [self::SCOPE_ALL, self::SCOPE_READ, self::SCOPE_PUBLISH, self::SCOPE_INSTALL, self::SCOPE_INSTANCE_REGISTER, self::SCOPE_REVIEW];
+    /**
+     * Staff admin console (`/v1/admin/instances` and the registry-wide lists after it): reads data
+     * across every organization. Also needs a staff organization membership. Separate from
+     * `review` so a token that reviews releases cannot read it.
+     */
+    public const SCOPE_ADMIN = 'admin';
+
+    public const SCOPES = [self::SCOPE_ALL, self::SCOPE_READ, self::SCOPE_PUBLISH, self::SCOPE_INSTALL, self::SCOPE_INSTANCE_REGISTER, self::SCOPE_REVIEW, self::SCOPE_ADMIN];
 
     public const MAX_LIFETIME_DAYS = 365;
 

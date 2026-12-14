@@ -29,7 +29,7 @@ it('validates extension.json against the schema and the uploaded archives', func
     expect(checkOf($release, ReleaseCheck::CHECK_MANIFEST)['errors'])->toContain('The manifest declares `api` but no api tarball was uploaded.');
 
     $release = failingUpload($account, $extension, '1.0.2', ['manifest' => ['engine' => null]]);
-    expect(checkOf($release, ReleaseCheck::CHECK_MANIFEST)['errors'])->toContain('an engine tarball was uploaded but the manifest has no `engine` entry.');
+    expect(checkOf($release, ReleaseCheck::CHECK_MANIFEST)['errors'])->toContain('An engine tarball was uploaded but the manifest has no `engine` entry.');
 
     // Only the failing check fails.
     expect($release->checks()->where('passed', false)->pluck('check')->all())->toBe([ReleaseCheck::CHECK_MANIFEST]);

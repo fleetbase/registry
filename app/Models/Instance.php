@@ -43,12 +43,29 @@ class Instance extends Model implements AuthenticatableContract
 
     protected $fillable = [
         'organization_uuid', 'registered_by_account_uuid', 'name', 'host', 'kind', 'console_version',
-        'api_version', 'token_hash', 'status', 'last_seen_at', 'meta',
+        'api_version', 'token_hash', 'instance_key_hash', 'status', 'linked_at', 'last_seen_at', 'meta',
     ];
 
-    protected $hidden = ['id', 'token_hash'];
+    protected $hidden = ['id', 'token_hash', 'instance_key_hash'];
 
-    protected $casts = ['last_seen_at' => 'datetime', 'meta' => 'array'];
+    protected $casts = ['last_seen_at' => 'datetime', 'linked_at' => 'datetime', 'meta' => 'array'];
+
+    /** App names every install starts with (`APP_NAME`): an instance or organization named so is named after its host instead. */
+    public const GENERIC_NAMES = ['fleetbase', 'laravel'];
+
+    /** Host names that are nobody's address (see `placeholderHost()`); their subdomains too. */
+    public const PLACEHOLDER_DOMAINS = ['localhost', 'example.com', 'example.org', 'example.net'];
+
+    public const PLACEHOLDER_SUFFIXES = ['.local', '.localhost', '.test', '.example', '.invalid', '.internal', '.lan'];
+
+    /** `ownerStatus()`: someone confirmed they own the instance (or it registered with a code). */
+    public const OWNER_CONFIRMED = 'confirmed';
+
+    /** `ownerStatus()`: a confirmation link is out and can still be used. */
+    public const OWNER_PENDING = 'pending';
+
+    /** `ownerStatus()`: unlinked, and nobody has been asked. */
+    public const OWNER_NONE = 'none';
 
     /**
      * The cloud company's organization this request acts for (cloud platform instances only; see
@@ -59,6 +76,19 @@ class Instance extends Model implements AuthenticatableContract
     protected static function newFactory(): InstanceFactory
     {
         return InstanceFactory::new();
+    }
+
+    /**
+     * An instance is linked from the start unless it is created with `linked_at` null, which only
+     * the self-registration does: a code, the cloud platform and the importer all make linked ones.
+     */
+    protected static function booted(): void
+    {
+        static::creating(function (Instance $instance) {
+            if (! array_key_exists('linked_at', $instance->getAttributes())) {
+                $instance->linked_at = now();
+            }
+        });
     }
 
     public function organization(): BelongsTo
@@ -79,6 +109,64 @@ class Instance extends Model implements AuthenticatableContract
     public function activations(): HasMany
     {
         return $this->hasMany(LicenceActivation::class, 'instance_uuid', 'uuid');
+    }
+
+    public function claims(): HasMany
+    {
+        return $this->hasMany(InstanceClaim::class, 'instance_uuid', 'uuid');
+    }
+
+    /**
+     * Whether someone has shown they own the instance: it registered with a code from an
+     * organization, as the cloud platform, or its owner confirmed from the emailed link. An
+     * instance that registered itself (`register/auto`) is unlinked until then: it has a token
+     * and an organization of its own with no members, and reaches free public extensions only.
+     */
+    public function isLinked(): bool
+    {
+        return $this->linked_at !== null;
+    }
+
+    /**
+     * `confirmed`, `pending` (a confirmation link is out) or `none`. Says nothing about whether
+     * the address it named has an account.
+     */
+    public function ownerStatus(): string
+    {
+        return match (true) {
+            $this->isLinked() => self::OWNER_CONFIRMED,
+            $this->claims()->live()->exists() => self::OWNER_PENDING,
+            default => self::OWNER_NONE,
+        };
+    }
+
+    /**
+     * The id an instance generates for itself and sends when it registers without a code, hashed.
+     */
+    public static function hashKey(string $key): string
+    {
+        return hash('sha256', trim($key));
+    }
+
+    /**
+     * The instance that registered itself with this key from this host: active or revoked, never
+     * a removed one or the cloud platform's. The key alone is not enough, so a copy of an
+     * install's database on another host is a new instance.
+     */
+    public static function findByKey(string $key, ?string $host): ?static
+    {
+        $host = static::normalizeHost($host);
+        if (trim($key) === '' || $host === null) {
+            return null;
+        }
+
+        return static::query()
+            ->where('instance_key_hash', static::hashKey($key))
+            ->orderByRaw('case when status = ? then 0 else 1 end', [self::STATUS_ACTIVE])
+            ->orderByDesc('last_seen_at')
+            ->orderByDesc('created_at')
+            ->get()
+            ->first(fn (Instance $instance) => ! $instance->isPlatform() && static::normalizeHost($instance->host) === $host);
     }
 
     /**
@@ -122,6 +210,94 @@ class Instance extends Model implements AuthenticatableContract
         $name = parse_url(str_contains($host, '://') ? $host : 'http://'.$host, PHP_URL_HOST);
 
         return is_string($name) && $name !== '' ? strtolower($name) : null;
+    }
+
+    /**
+     * Whether the instance's host is a developer's machine or a CI runner rather than an address
+     * anyone reaches: see `placeholderHost()`.
+     */
+    public function hasPlaceholderHost(): bool
+    {
+        return static::placeholderHost($this->hostname());
+    }
+
+    /**
+     * A host name that is nobody's public address: none, `localhost`, a loopback or other
+     * reserved IP address, a name without a dot (a container name), or a name under a placeholder
+     * domain or suffix (`.test`, `.local`, `.localhost`, `example.com`, …). A private network
+     * address (10.x, 192.168.x) is someone's install and is not a placeholder. The same rules as
+     * the registry bridge, which registers such an instance only on demand.
+     */
+    public static function placeholderHost(?string $hostname): bool
+    {
+        $host = strtolower(rtrim(trim((string) $hostname, " \t\n\r\0\x0B[]"), '.'));
+        if ($host === '') {
+            return true;
+        }
+
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            return filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_RES_RANGE) === false;
+        }
+
+        if (! str_contains($host, '.') || in_array($host, self::PLACEHOLDER_DOMAINS, true)) {
+            return true;
+        }
+
+        foreach ([...self::PLACEHOLDER_SUFFIXES, ...array_map(fn (string $domain) => '.'.$domain, self::PLACEHOLDER_DOMAINS)] as $suffix) {
+            if (str_ends_with($host, $suffix)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The name to show for a self-registered instance: the app name it sent, unless that is the
+     * name every install starts with (`Fleetbase`), which says nothing; then its host name.
+     */
+    public static function nameFor(?string $name, ?string $hostname): string
+    {
+        $name = trim((string) $name);
+
+        return $name === '' || static::isGenericName($name) ? ($hostname ?: 'Unnamed instance') : $name;
+    }
+
+    /**
+     * An instance that registered itself and has no owner yet, still called by the default app
+     * name: name it, and its organization while nobody has claimed it, after its host. Saves
+     * nothing; the caller saves the instance. Returns the organization's old name when it changed.
+     */
+    public function adoptHostName(?string $organizationName = null): ?string
+    {
+        $hostname = $this->hostname();
+        if ($hostname === null || $this->isPlatform() || $this->isLinked()) {
+            return null;
+        }
+
+        if (static::isGenericName($this->name)) {
+            $this->name = $hostname;
+        }
+
+        $organization = $this->organization;
+        $organizationName = trim((string) $organizationName);
+        $name = $organizationName !== '' ? $organizationName : (static::isGenericName($organization?->name) ? $this->name : null);
+        if ($organization === null || $name === null || $name === $organization->name || ! $organization->isUnclaimed()) {
+            return null;
+        }
+
+        $old = $organization->name;
+        $organization->update(['name' => $name]);
+
+        return $old;
+    }
+
+    /**
+     * Whether a name is the default app name of a Fleetbase install, which thousands share.
+     */
+    public static function isGenericName(?string $name): bool
+    {
+        return in_array(strtolower(trim((string) $name)), self::GENERIC_NAMES, true);
     }
 
     /**

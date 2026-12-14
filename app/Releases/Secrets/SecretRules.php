@@ -13,9 +13,15 @@ class SecretRules
     public const MAX_FINDINGS_PER_FILE = 20;
 
     /**
-     * id => [description, pattern, keywords]. As in gitleaks, a rule's regex only runs on
-     * contents that contain one of its keywords (case-insensitive), which keeps scanning
-     * multi-megabyte bundles fast.
+     * id => [description, pattern, keywords, confirm?]. As in gitleaks, a rule's regex only
+     * runs on contents that contain one of its keywords (case-insensitive), which keeps
+     * scanning multi-megabyte bundles fast. A rule with a `confirm` pattern only counts a
+     * match that also contains it.
+     *
+     * `private-key` runs from a private key header to the next `END … KEY` footer with no
+     * other marker in between, and counts only when key material (a run of base64) sits
+     * between them. A bundle that only names the header (a placeholder, a parser) holds no
+     * key; gitleaks' own pattern runs on from such a header to whatever `KEY-----` is next.
      */
     public const RULES = [
         'aws-access-token' => ['AWS access key id', '/\b((?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16})\b/', ['A3T', 'AKIA', 'ASIA', 'ABIA', 'ACCA']],
@@ -29,7 +35,7 @@ class SecretRules
         'slack-token' => ['Slack token', '/\bxox[baprs]-[0-9A-Za-z]{10,48}(?:-[0-9A-Za-z]{2,48}){1,4}\b/', ['xoxb-', 'xoxa-', 'xoxp-', 'xoxr-', 'xoxs-']],
         'slack-webhook-url' => ['Slack webhook URL', '#https://hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9+/]{43,56}#', ['hooks.slack.com']],
         'stripe-access-token' => ['Stripe secret or restricted key', '/\b(?:sk|rk)_(?:test|live|prod)_[0-9A-Za-z]{10,99}\b/', ['sk_test_', 'sk_live_', 'sk_prod_', 'rk_test_', 'rk_live_', 'rk_prod_']],
-        'private-key' => ['Private key', '/-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----[\s\S-]{64,}?KEY(?: BLOCK)?-----/', ['PRIVATE KEY']],
+        'private-key' => ['Private key', '/-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----(?>[^-]++|-(?!----))*+-----END[ A-Z0-9_-]{0,100}KEY(?: BLOCK)?-----/', ['PRIVATE KEY'], '/[A-Za-z0-9+\/]{40}/'],
         'gcp-api-key' => ['Google API key', '/\bAIza[0-9A-Za-z_-]{35}\b/', ['AIza']],
         'npm-access-token' => ['npm access token', '/\bnpm_[A-Za-z0-9]{36}\b/', ['npm_']],
         'sendgrid-api-token' => ['SendGrid API key', '/\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b/', ['SG.']],
@@ -90,7 +96,10 @@ class SecretRules
             return $findings;
         }
 
-        foreach (self::RULES as $id => [$description, $pattern, $keywords]) {
+        foreach (self::RULES as $id => $rule) {
+            [$description, $pattern, $keywords] = $rule;
+            $confirm = $rule[3] ?? null;
+
             if (! static::mentions($contents, $keywords)) {
                 continue;
             }
@@ -100,6 +109,10 @@ class SecretRules
             }
 
             foreach ($matches[0] as [$match, $offset]) {
+                if ($confirm !== null && preg_match($confirm, $match) !== 1) {
+                    continue;
+                }
+
                 $lineStart = strrpos(substr($contents, 0, $offset), "\n");
                 $lineStart = $lineStart === false ? 0 : $lineStart + 1;
                 $lineEnd = strpos($contents, "\n", $offset + strlen($match));

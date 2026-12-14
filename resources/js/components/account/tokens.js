@@ -7,11 +7,16 @@ export const EXPIRY_DAYS = [30, 90, 180, 365];
 /** Tokens close to expiry get the amber chip. */
 export const EXPIRY_WARNING_DAYS = 14;
 
-/** The scopes a token can be given; staff also get `review`. */
+/** The scopes a token can be given; staff also get `review` and `admin`. */
 export function tokenScopes(isStaff = false) {
     return {
         ...TOKEN_SCOPES,
-        ...(isStaff ? { review: { label: 'Review', description: 'Staff only: review releases and decide on them' } } : {}),
+        ...(isStaff
+            ? {
+                  review: { label: 'Review', description: 'Staff only: review releases and decide on them' },
+                  admin: { label: 'Admin', description: 'Staff only: read the admin console’s data across every organization. Its actions need the website' },
+              }
+            : {}),
     };
 }
 

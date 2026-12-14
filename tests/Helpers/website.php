@@ -23,7 +23,8 @@ function actingOnWebsite(Account $account): Token
     $session->put(SessionGuard::SESSION_KEY, $token->uuid);
     $session->save();
 
-    test()->withCookie(config('session.cookie'), $session->getId());
+    // Writes from the website carry the session's CSRF token.
+    test()->withCookie(config('session.cookie'), $session->getId())->withHeader('X-CSRF-TOKEN', $session->token());
 
     return $token;
 }

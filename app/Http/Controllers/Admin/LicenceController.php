@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Admin\Concerns\ListsForStaff;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\LicenceResource;
 use App\Models\Event;
@@ -11,6 +12,7 @@ use App\Models\Organization;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -21,17 +23,22 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  */
 class LicenceController extends Controller
 {
+    use ListsForStaff;
+
     /**
-     * GET /v1/admin/licences?organization=&extension=&status=&kind= — newest first, 100 at most.
+     * GET /v1/admin/licences?organization=&extension=&status=&kind=[&page=&per_page=] — newest
+     * first. Without `page`: a plain list, 100 at most. With `page`: `{data, meta}`, 25 a page.
      */
     public function index(Request $request): JsonResponse
     {
         $request->validate([
             'status' => ['nullable', 'in:'.Licence::STATUS_ACTIVE.','.Licence::STATUS_REVOKED],
-            'kind' => ['nullable', 'in:'.Licence::KIND_FREE.','.Licence::KIND_PAID],
+            'kind' => ['nullable', Rule::in(Licence::KINDS)],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
-        $licences = Licence::query()
+        $query = Licence::query()
             ->with(['extension', 'organization', 'purchase'])
             ->withCount('activeActivations')
             ->when($request->input('organization'), fn (Builder $q, $id) => $q->whereIn('organization_uuid', Organization::query()->where('slug', $id)->orWhere('public_id', $id)->select('uuid')))
@@ -39,10 +46,15 @@ class LicenceController extends Controller
             ->when($request->input('status'), fn (Builder $q, $status) => $q->where('status', $status))
             ->when($request->input('kind'), fn (Builder $q, $kind) => $q->where('kind', $kind))
             ->orderByDesc('created_at')
-            ->limit(100)
-            ->get();
+            ->orderByDesc('id');
 
-        return response()->json(LicenceResource::collection($licences)->resolve($request));
+        if ($request->filled('page')) {
+            $page = $query->paginate($this->perPage($request));
+
+            return $this->paged($page, LicenceResource::collection($page->getCollection())->resolve($request));
+        }
+
+        return response()->json(LicenceResource::collection($query->limit(100)->get())->resolve($request));
     }
 
     /**

@@ -40,6 +40,23 @@ class Event extends EloquentModel
     }
 
     /**
+     * Record an event, or throw: for an action that must not happen unrecorded. Call it in the
+     * same transaction as the change it records.
+     */
+    public static function recordOrFail(string $kind, ?EloquentModel $subject = null, ?EloquentModel $actor = null, array $payload = [], ?string $ip = null): static
+    {
+        return static::create([
+            'kind' => $kind,
+            'subject_type' => $subject?->getMorphClass(),
+            'subject_uuid' => $subject?->getKey(),
+            'actor_type' => $actor?->getMorphClass(),
+            'actor_uuid' => $actor?->getKey(),
+            'payload' => $payload,
+            'ip_address' => $ip ?? request()?->ip(),
+        ]);
+    }
+
+    /**
      * Record an event. Never throws; auditing must not break the request.
      */
     public static function record(string $kind, ?EloquentModel $subject = null, ?EloquentModel $actor = null, array $payload = [], ?string $ip = null): ?static

@@ -7,17 +7,19 @@ import Route, { releaseStops } from '../../components/Route';
 import { ListingStatus, StatusChip, VisibilityChip } from '../../components/Status';
 import { Note, PageHeader } from '../../components/Ui';
 import { StudioNav, StudioOrganization, publishingOrganizations } from '../../components/studio/StudioChrome';
+import IncomingTransfers from '../../components/studio/IncomingTransfers';
 import { groupInbox, listingState, studioUrl } from '../../components/studio/inbox';
 import { submittedAgo, withSubmissionDates } from '../../components/studio/submitted';
 import { plural, priceLabel, shortDate } from '../../lib/format';
 import { releaseStatus } from '../../lib/statuses';
 
 /**
- * Studio home: the organization switcher, the inbox ("Your move" / "With Fleetbase"), then every
- * listing with its status, live version, price, the route of its open release and one action.
- * With no listings, the three-step first-run guide.
+ * Studio home: the organization switcher, listings offered to the account's organizations, the
+ * inbox ("Your move" / "With Fleetbase"), then every listing with its status, live version,
+ * price, the route of its open release and one action. With no listings, the three-step
+ * first-run guide.
  */
-export default function StudioIndex({ extensions = [], organization = null }) {
+export default function StudioIndex({ extensions = [], organization = null, transfers = [] }) {
     const { auth } = usePage().props;
     const organizations = publishingOrganizations(auth?.account);
     const current = organizations.find((org) => org.slug === organization) ?? null;
@@ -55,6 +57,8 @@ export default function StudioIndex({ extensions = [], organization = null }) {
                             You are not an owner, admin or publisher of any organization yet, so there is nothing to publish as. <Link href="/account/organizations">Create an organization</Link> or ask an owner to add you as a publisher.
                         </Note>
                     )}
+
+                    <IncomingTransfers transfers={transfers} />
 
                     {firstRun ? (
                         <FirstRun />

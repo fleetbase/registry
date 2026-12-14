@@ -21,6 +21,9 @@ use App\Models\Release;
  * review; every automated check still runs. Releases published while private are no baseline
  * for public review, and a private listing switching to public (`pending_visibility`) has its
  * next release reviewed as a first release.
+ *
+ * Transfers: after a listing changes owner (`meta.review_after_transfer`), its next public
+ * release is reviewed; the flag clears when a reviewed release is published.
  */
 class ReviewPolicy
 {
@@ -33,6 +36,8 @@ class ReviewPolicy
     public const PERMISSIONS = 'permissions';
 
     public const LISTING_NOT_PUBLISHED = 'listing_not_published';
+
+    public const OWNERSHIP = 'ownership';
 
     /**
      * @return array{required: bool, reasons: array<string, string>, visibility: string}
@@ -76,6 +81,10 @@ class ReviewPolicy
             if ($permissionsBefore !== $permissionsAfter) {
                 $reasons[self::PERMISSIONS] = 'The manifest\'s permissions changed.';
             }
+        }
+
+        if ($extension->awaitsReviewAfterTransfer()) {
+            $reasons[self::OWNERSHIP] = 'The extension changed owner: the first public release after a transfer is reviewed.';
         }
 
         if ($previous !== null && $extension->status !== Extension::STATUS_PUBLISHED) {

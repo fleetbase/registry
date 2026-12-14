@@ -143,7 +143,7 @@ it('refuses new installs of unpublished extensions, unpublished releases and oth
     $cloudOnly = publishedExtension(['hosting' => Extension::HOSTING_CLOUD]);
     releaseFor($cloudOnly, '1.0.0');
     $this->postJson('/v1/instances/me/installs', ['extension' => $cloudOnly->slug, 'version' => '1.0.0', 'status' => 'installing'])
-        ->assertStatus(422)->assertJsonPath('errors.0', 'This extension is only available for cloud instances.');
+        ->assertStatus(422)->assertJsonPath('errors.0', 'This extension is only available for Fleetbase Cloud instances.');
 
     $draft = publishedExtension(['status' => Extension::STATUS_DRAFT]);
     releaseFor($draft, '1.0.0');
@@ -168,7 +168,7 @@ it('matches hosting on the platform instance, not on a stored cloud kind', funct
     $cloudOnly = publishedExtension(['hosting' => Extension::HOSTING_CLOUD]);
     releaseFor($cloudOnly, '1.0.0');
     $this->postJson('/v1/instances/me/installs', ['extension' => $cloudOnly->slug, 'version' => '1.0.0', 'status' => 'installing'])
-        ->assertStatus(422)->assertJsonPath('errors.0', 'This extension is only available for cloud instances.');
+        ->assertStatus(422)->assertJsonPath('errors.0', 'This extension is only available for Fleetbase Cloud instances.');
 
     $selfHosted = publishedExtension(['hosting' => Extension::HOSTING_SELF_HOSTED]);
     releaseFor($selfHosted, '1.0.0');

@@ -112,7 +112,7 @@ flowchart LR
 | **Licences and seats** | A purchase gives an organization a licence with seats, one seat per instance. Free extensions get an automatic licence |
 | **Private extensions** | Listings only the organizations you grant can see, download or install, optionally limited to named instances |
 | **Trusted publishing** | Publish from GitHub Actions with a short-lived OIDC token instead of a stored secret |
-| **Publisher website** | Discover, account and organization pages, Studio (listings, releases, access, insights, payouts) and the staff review console, in light and dark |
+| **Publisher website** | Discover, account and organization pages, Studio (listings, releases, access, insights, payouts), the staff review console and the staff admin console, in light and dark |
 | **Analytics** | Installs, updates, uninstalls, active instances, purchases and revenue per listing or organization, with CSV export |
 
 ## How it works
@@ -124,16 +124,19 @@ sends it to a staff reviewer or approves it on the spot. A published release app
 catalog and in npm and Composer metadata at once. See
 [Listings, releases and review](docs/releases.md).
 
-**Installing.** An organization owner mints a registration code and pastes it into their Fleetbase
-instance, which exchanges it for an instance token. From then on the console reads the catalog,
-downloads packages, and reports each install, update and uninstall. Installing claims a seat on
-the organization's licence. See [Instance API](docs/instances.md).
+**Installing.** A Fleetbase instance registers itself with the registry: it gets an instance token
+at once and installs free extensions straight away. Its first administrator is emailed a link that
+creates their registry account and makes them the owner of the instance's organization, which
+buying and private extensions need. An organization owner can instead mint a registration code and
+paste it into the instance. From then on the console reads the catalog, downloads packages, and
+reports each install, update and uninstall. Installing claims a seat on the organization's licence.
+See [Instance API](docs/instances.md).
 
 **Tokens.** Every credential is a prefixed random token, stored only as a SHA-256 hash.
 
 | Prefix | Kind | Held by |
 | --- | --- | --- |
-| `flbp_` | Personal token, scoped (`read`, `publish`, `install`, `instance:register`, `review`) and expiring | The CLI, CI jobs, npm and Composer clients |
+| `flbp_` | Personal token, scoped (`read`, `publish`, `install`, `instance:register`, `review`, `admin`) and expiring | The CLI, CI jobs, npm and Composer clients |
 | `flbi_` | Instance token | A registered Fleetbase instance |
 | `flbt_` | Trusted publishing token, valid 15 minutes, limited to one listing's release routes | A GitHub Actions run |
 | `flbs_` | Website session token | The server only; the browser holds a session cookie |
@@ -231,6 +234,7 @@ likely to change, with their values in `.env.example`:
 | `REGISTRY_OIDC_AUDIENCE` | the registry's host | The audience GitHub Actions tokens must carry |
 | `REGISTRY_MAINTENANCE` | `false` | Pauses publishing and checkout with a 503 |
 | `REGISTRY_CLOUD_PLATFORM_SECRET` | empty | Lets Fleetbase Cloud register itself as one multi-tenant instance. Leave empty anywhere else |
+| `REGISTRY_INSTANCE_AUTO_REGISTER` | `true` | Instances register themselves without a code (`POST /v1/instances/register/auto`); `false` leaves only registration codes. Limits and the confirmation link's lifetime: `REGISTRY_INSTANCE_AUTO_REGISTER_PER_MINUTE` (5), `_PER_DAY` (30), `REGISTRY_INSTANCE_CLAIM_DAYS` (7), `REGISTRY_INSTANCE_CLAIM_EMAILS_PER_ADDRESS` (3), `REGISTRY_INSTANCE_CLAIM_EMAILS_PER_INSTANCE` (5). See [docs/instances.md](docs/instances.md#self-registration) |
 
 The `@fleetbase` npm scope and the `fleetbase` Composer vendor are reserved for organizations
 flagged as staff (`php artisan registry:staff <organization>`). The same flag gives an
@@ -289,6 +293,7 @@ repository. See [Trusted publishing](docs/trusted-publishing.md).
 | `/v1/catalog/*` | Listings, releases, publishers, categories | None (a token reveals private listings) | [API](docs/api.md#public-catalog) |
 | `/v1/publisher/*` | Listings, media, prices, releases, access grants, stats | `publish` scope | [API](docs/api.md#publisher-api) |
 | `/v1/admin/*` | Review queue, suspensions, featuring, licences, fees, finance | `review` scope and a staff organization | [API](docs/api.md#admin-api) |
+| `/v1/admin/{instances,organizations,accounts,extensions,events}` | The staff admin console: every instance, organization, account and listing, the audit log, and staff actions (suspend an account, revoke an instance or a token, verify an organization) | `admin` scope and a staff organization; writes need the website session | [API](docs/api.md#admin-console) |
 | `/v1/instances/*` | Registration, updates, compatibility, install reports, checkout | Instance token | [Instances](docs/instances.md) |
 | `/v1/auth/oidc/github` | Exchange a GitHub Actions OIDC token for a publish token | The OIDC token | [Trusted publishing](docs/trusted-publishing.md) |
 | `/v1/purchases/*`, `/v1/webhooks/stripe` | Website checkout and Stripe webhooks | Session or token; Stripe signature | [Commerce](docs/commerce.md) |
@@ -404,6 +409,31 @@ The previous Verdaccio-based registry is kept in [`legacy/`](legacy/LEGACY.md) a
 by the same workflow until it is retired. [docs/cutover.md](docs/cutover.md) is the runbook for
 moving Fleetbase Cloud from it to this service.
 
+### Releasing
+
+The version is written once, as `version` in [`composer.json`](composer.json); `GET /v1` reports
+it. To release:
+
+1. Open a branch named `release/v<version>`.
+2. Set `version` in `composer.json`, then run `composer update --lock` so `composer.lock` matches.
+3. Replace [`RELEASE.md`](RELEASE.md) with this release's notes. Its first line must name the
+   version.
+4. Merge the branch into `main`.
+
+On the merge, [`release.yml`](.github/workflows/release.yml) checks that the branch name,
+`composer.json` and `RELEASE.md` agree and pushes the tag, and
+[`create-release.yml`](.github/workflows/create-release.yml) publishes the GitHub Release from it.
+
+The same workflow then deploys the release. It moves `deploy/qa` to the release commit, waits for
+[`cd.yml`](.github/workflows/cd.yml) to finish there, and only then moves `deploy/production`. So a
+release that does not build, or whose services do not come up on qa, never reaches production.
+It only ever fast-forwards a deploy branch: if one holds a commit that `main` does not have, the
+deploy stops and says so. A release that fails the version or notes check deploys nothing; fix it
+on `main` and run the workflow by hand (**Run workflow**, with the version), which tags and
+deploys `main` as it is.
+
+Anything that is not a release still deploys with a push to `deploy/<stack>`.
+
 ## Documentation
 
 | Page | Covers |
@@ -411,7 +441,7 @@ moving Fleetbase Cloud from it to this service.
 | [HTTP API reference](docs/api.md) | Conventions, accounts and tokens, the public catalog, the publisher API, the admin API, maintenance mode |
 | [Packages: npm and Composer](docs/packages.md) | Package endpoints, client setup, the licence gate, storage, reserved namespaces |
 | [Listings, releases and review](docs/releases.md) | Listings from `extension.json`, upload rules, the checks, release states, the review policy |
-| [Instance API](docs/instances.md) | Registration and re-registration, updates, pre-upgrade compatibility, install rules, Fleetbase Cloud |
+| [Instance API](docs/instances.md) | Self-registration and owner confirmation, registration codes and re-registration, updates, pre-upgrade compatibility, install rules, Fleetbase Cloud |
 | [Private extensions](docs/private-extensions.md) | Visibility, access grants, caching, review |
 | [Trusted publishing](docs/trusted-publishing.md) | Publishing from GitHub Actions with OIDC |
 | [Commerce](docs/commerce.md) | Stripe setup, how money moves, prices, licences and seats, payouts, refunds, webhooks, instance checkout |
