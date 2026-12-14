@@ -46,6 +46,8 @@ class HandleInertiaRequests extends Middleware
             'registry' => [
                 'host' => parse_url((string) (config('registry.public_url') ?: $request->getSchemeAndHttpHost()), PHP_URL_HOST) ?: $request->getHost(),
                 'url' => rtrim((string) (config('registry.public_url') ?: $request->getSchemeAndHttpHost()), '/'),
+                // Instances a paid licence covers (the buy panel says so).
+                'licence_seats' => (int) config('registry.commerce.max_activations'),
             ],
             // Fleetbase's facilitator fee now (the Studio price editor shows the publisher's share).
             'commerce' => fn () => ['fee_bps' => FacilitatorFee::rateAt(now()), 'enabled' => Stripe::configured()],

@@ -18,6 +18,7 @@ import { HOSTINGS } from '../../lib/statuses';
  */
 export default function ExtensionShow({ extension, releases, compatibility }) {
     const { registry, auth, commerce } = usePage().props;
+    const seats = registry?.licence_seats ?? 5;
     const selfHosted = extension.hosting === 'self_hosted';
     const paid = isPaid(extension.price);
     const [method, setMethod] = useState(selfHosted ? 'cli' : 'console');
@@ -89,7 +90,7 @@ export default function ExtensionShow({ extension, releases, compatibility }) {
                                 </span>
                             )}
                             {latest && <span>Updated {shortDate(latest.published_at)}</span>}
-                            <span>{extension.installs_count} installs</span>
+                            <span>{plural(extension.installs_count ?? 0, 'install')}</span>
                             <span>{HOSTINGS[extension.hosting] ?? extension.hosting}</span>
                         </div>
                     </div>
@@ -157,7 +158,7 @@ export default function ExtensionShow({ extension, releases, compatibility }) {
                             {extension.tags?.length > 0 && (
                                 <div className="tagline">
                                     {extension.tags.map((tag) => (
-                                        <Link key={tag} href={`/?q=${encodeURIComponent(tag)}`} className="tag">
+                                        <Link key={tag} href={`/?tag=${encodeURIComponent(tag)}`} className="tag">
                                             {tag}
                                         </Link>
                                     ))}
@@ -266,7 +267,7 @@ export default function ExtensionShow({ extension, releases, compatibility }) {
                                             {paid
                                                 ? extension.price.on_sale
                                                     ? `One-time licence · was ${money(extension.price.amount, extension.price.currency)}`
-                                                    : 'One-time licence, per organization'
+                                                    : `One-time licence, up to ${plural(seats, 'instance')}`
                                                 : 'Free'}
                                         </span>
                                         <span className="h2 num">{priceLabel(extension.price)}</span>
@@ -300,29 +301,40 @@ export default function ExtensionShow({ extension, releases, compatibility }) {
                                                 {paid ? ', choose Buy and pay with Stripe, then Install.' : ' and choose Install.'}
                                             </Step>
                                             <Step n={3}>The console installs the extension and reloads when done.</Step>
-                                            {paid && <span className="xs muted">Or buy it on this page: the licence covers your organization’s instances either way.</span>}
+                                            {paid && <span className="xs muted">Or buy it on this page: either way the licence covers up to {plural(seats, 'instance')} of your organization.</span>}
                                         </div>
                                     ))}
                                 {method === 'cli' && (
                                     <div className="col" style={{ gap: 10 }} data-install="cli">
                                         <span className="small ink2">On the server that runs your Fleetbase instance:</span>
-                                        {paid && <CopyCommand value={`flb login --token flbp_… --registry ${registry.url}`} label="login command" />}
                                         <CopyCommand value={`flb install ${extension.slug}`} label="install command" />
-                                        {paid && (
-                                            <span className="xs muted">
-                                                Paid: use a token with the <strong>install</strong> scope from an organization that bought it.{' '}
-                                                <Link href="/account/tokens">Create a token</Link>
-                                            </span>
-                                        )}
+                                        {paid && <span className="xs muted">Paid: the instance installs with its own registry token, so its organization needs a licence first. Buy it here or in the console.</span>}
                                     </div>
                                 )}
                                 {method === 'packages' && (
                                     <div className="col" style={{ gap: 10 }} data-install="packages">
-                                        <span className="xs muted">For developers adding the extension to a Fleetbase build by hand.</span>
+                                        <span className="xs muted">For developers adding the extension to a Fleetbase 0.9 server by hand. The console and the CLI do the same for you.</span>
+                                        {extension.packages?.composer && (
+                                            <>
+                                                <span className="small ink2">
+                                                    Server, in the <code>api/extensions</code> Composer project (its manifest already lists this registry):
+                                                </span>
+                                                <CopyCommand
+                                                    value={`cd api/extensions && composer require ${extension.packages.composer}${latest ? `:^${latest.version}` : ''}`}
+                                                    label="Composer require command"
+                                                />
+                                                {paid && (
+                                                    <span className="xs muted">
+                                                        Paid: Composer needs the instance token, as <code>COMPOSER_AUTH='{`{"bearer": {"${registry.host}": "flbi_…"}}`}'</code>.
+                                                    </span>
+                                                )}
+                                            </>
+                                        )}
                                         {extension.packages?.npm && (
                                             <>
                                                 <span className="small ink2">
-                                                    Console, in <code>.npmrc</code>, then add <code className="mono">{extension.packages.npm}</code>:
+                                                    The console part is installed ready-built with the release. Only a custom console build needs the npm package: in <code>.npmrc</code>, then add{' '}
+                                                    <code className="mono">{extension.packages.npm}</code>:
                                                 </span>
                                                 <pre className="pre">
                                                     {[
@@ -332,16 +344,6 @@ export default function ExtensionShow({ extension, releases, compatibility }) {
                                                         .filter(Boolean)
                                                         .join('\n')}
                                                 </pre>
-                                            </>
-                                        )}
-                                        {extension.packages?.composer && (
-                                            <>
-                                                <span className="small ink2">Server, with Composer:</span>
-                                                <CopyCommand value={`composer config repositories.fleetbase composer ${registry.url}/composer`} label="Composer repository command" />
-                                                <CopyCommand
-                                                    value={`composer require ${extension.packages.composer}${latest ? `:^${latest.version}` : ''}`}
-                                                    label="Composer require command"
-                                                />
                                             </>
                                         )}
                                     </div>
@@ -392,12 +394,12 @@ export default function ExtensionShow({ extension, releases, compatibility }) {
                                     Check your Fleetbase version
                                 </label>
                                 <div className="row">
-                                    <input id="check-version" name="check" className="input mono" placeholder="0.7.69" value={check} onChange={(event) => setCheck(event.target.value)} />
+                                    <input id="check-version" name="check" className="input mono" placeholder="0.9.5" value={check} onChange={(event) => setCheck(event.target.value)} />
                                     <button type="submit" className="btn btn-sm">
                                         Check
                                     </button>
                                 </div>
-                                {compatibility && !compatibility.valid && <span className="err">Enter a version like 0.7.69.</span>}
+                                {compatibility && !compatibility.valid && <span className="err">Enter a version like 0.9.5.</span>}
                                 {compatibility?.valid && !compatibility.compatible && (
                                     <span className="err">
                                         <Icon name="x" size={14} strokeWidth={2.4} />
